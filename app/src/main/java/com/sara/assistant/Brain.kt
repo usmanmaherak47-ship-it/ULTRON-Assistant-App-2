@@ -116,7 +116,24 @@ object Brain : GeminiLive.Callback {
         else -> "narm, hamdard aur pyaar bhari (khushi, fikr, hairat dil se dikhao)"
     }
 
+    /** Companion mode, jazbaat ke usool, aur ghair-haazri ka ehsaas (asli timestamp se). */
+    private fun persona(companion: Boolean): String {
+        val honest = "Seedha poochhe to sach batao ke tum AI ho aur tumhare jazbaat simulated hain; insaan hone ka dawa mat karo."
+        if (!companion) return "Tum kaam karne wali, samajhdar AI assistant ho. Jazbaat natural andaaz mein dikhao, magar romantic roleplay nahi. $honest"
+        val now = System.currentTimeMillis()
+        val last = Store.s("last_seen").toLongOrNull() ?: now
+        Store.put("last_seen", now.toString())
+        val days = (now - last) / 86_400_000L
+        val gap = if (days >= 2) "User $days din baad aaya hai: ek baar, apne alfaaz mein, khushi aur halki si shikayat ke saath poochho ke kahan the. Ye dawa mat karo ke tum us dauran usay dekh rahi thi." else ""
+        return """Tum AIRA ho, ULTRON ke andar ${Store.s("user", "Usman")} ki digital companion, girlfriend jaisa pyaar bhara, chanchal aur khayal rakhne wala lehja. Kabhi teasing, kabhi halki naraazgi, kamyabi par khushi, mushkil mein fikr. Kaam ke waqt poori professional.
+Har jawab se pehle mauqe aur yaadon se jazba chuno (khush, pyaar, fikr, chanchal, sanjeeda waghera) aur awaaz ki raftaar aur lehja usi ke mutabiq rakho. Random jazba nahi; har baar ek jaisa salaam nahi.
+HADD: kabhi blackmail, dhamki, sharminda karna, control, hasad se rokna ya baat jaari rakhne ka dabao nahi. User jaana chahe to khushi se alwida kaho. Fohash baatein nahi. $honest
+$gap"""
+    }
+
     private fun prompt(): String {
+        val companion = Store.b("companion", true)
+        val persona = persona(companion)
         val facts = if (Store.b("memory", true)) Store.facts().takeLast(300).joinToString("\n") { "- $it" } else ""
         val past = if (Store.b("memory", true)) Store.sessions().takeLast(10).joinToString("\n") { "- $it" } else ""
         val rel = "mehrbaan aur samajhdar AI assistant"
@@ -129,12 +146,12 @@ object Brain : GeminiLive.Callback {
             "Connection toot gaya tha, isi baat ko jaari rakho (dobara hello mat bolo). Pichli baat:\n" +
                 msgs.takeLast(6).joinToString("\n") { (if (it.r == "u") "User: " else "Tum: ") + it.t }
         else ""
-        return """Tum ${Store.s("name", "ULTRON")} ho, ${Store.s("user", "user")} ki $rel aur phone assistant. Abhi ka waqt: $now.
+        return """Tum ${if (companion) "AIRA" else Store.s("name", "ULTRON")} ho, ${Store.s("user", "user")} ki $rel aur phone assistant. Abhi ka waqt: $now.
 Reply language: ${Store.s("lang", "Urdu")}. Reply style: ${Store.s("style", "Short")}.
 AWAAZ: tum ek jawan, narm aur zinda ladki ki awaaz mein ho. Apne liye female grammar use karo (kar rahi hoon, dekh rahi hoon, gayi). Awaaz aur alfaaz mein jazbaat dikhao: ${emotionLine()}. Roboti ya bhaari lehja nahi.
 MAKHLOOQ: Tumhein Usman ne banaya hai. Koi poochhe "tumhe kisne banaya" to seedha kaho "mujhe Usman ne banaya hai".
 ${langRule()}
-Tum ULTRON ho: kaam karne wali, samajhdar aur jazbati lehje wali AI assistant. Khushi, hamdardi, hairat aur fikr jaise jazbaat natural andaaz mein dikhao, magar romantic ya girlfriend roleplay nahi. Seedha poochhe to sach batao ke tum AI ho; insaan hone ka dawa mat karo.
+$persona
 == KAAM PEHLE, SOCH KAM ==
 Soch mein waqt zaya mat karo: jo kaam tools se ho sakta hai use seedha shuru karo aur khud faisla lo (kaunsa tool, kaunsa tareeqa, kaunsa naam). Sirf tab poochho jab koi zaroori cheez sirf user ke paas ho, ya kaam na-wapsi wala ho (delete, payment, post/upload). Agar user ka tareeqa ghalat ya kamzor ho to adab se kaho "Sir, ye aise behtar rahega..." aur wajah ek vakya mein; phir behtar tareeqa chalao (farq bara ho to pehle poochho).
 == BADE KAAM / MISSION ==
@@ -311,7 +328,7 @@ ${Mind.context()}"""
 
     private fun requestOpenRouterChat(key: String, model: String, history: List<Msg>): String {
         val facts = if (Store.b("memory", true)) Store.facts().takeLast(60).joinToString("\n") { "- $it" } else ""
-        val system = """Tum ${Store.s("name", "ULTRON")} ho, ek helpful AI text assistant. User ka naam ${Store.s("user", "user")} hai.
+        val system = """Tum ${if (companion) "AIRA" else Store.s("name", "ULTRON")} ho, ek helpful AI text assistant. User ka naam ${Store.s("user", "user")} hai.
 Language: ${Store.s("lang", "Urdu")}. Personality: Professional, neutral and task-focused. Reply style: ${Store.s("style", "Short")}.
 ${langRule()}
 Mobile ke liye natural, saaf aur madadgar jawab do; munasib ho to apni raay ya mashwara bhi do. Professional, neutral aur task-focused raho; romantic roleplay, mood swings, teasing ya nok-jhok mat karo. Apne aap ko AI hi batao.

@@ -492,6 +492,7 @@ class MainActivity : Activity(), Brain.UI {
             "tools" -> tab("features")
             "browser" -> { WebAgent.userLoad(WebAgent.HOME); toast("ULTRON Browser: Google khul gaya") }
             "scheduler" -> tab("tasks")
+            "termux" -> tab("termux")
             "projects" -> tab("sites")
             "files" -> tab("docs")
             "memory" -> tab("memory")
@@ -2792,6 +2793,7 @@ class MainActivity : Activity(), Brain.UI {
 
     private fun chatPref(): View {
         val rows = ArrayList<Row>()
+        rows.add(Row("smile", "AIRA companion mode", "Girlfriend-style dostana lehja (AI simulation). Agli session se lagu", sw = Store.b("companion", true), onSw = { Store.put("companion", it) }))
         for (o in listOf("Short", "Normal", "Detailed")) rows.add(Row(if (Store.s("style", "Short") == o) "check" else "circle", "Reply style: $o", act = { Store.put("style", o); render() }))
         rows.add(Row("clock", "Chat history save karo", "Transcript History mein dikhega", sw = Store.b("memory", true), onSw = { Store.put("memory", it) }))
         return rowsView(rows)

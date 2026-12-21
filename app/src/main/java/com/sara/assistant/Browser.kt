@@ -683,29 +683,29 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
         if (!expanded) {
             setBackgroundColor(0)
             isClickable = false
-            val pw = ((1506f - 988f) * sx).toInt()
-            val ph = ((742f - 354f) * sy).toInt()
-            place(web, (988f * sx).toInt(), (354f * sy).toInt(), (pw * virtualZoom).toInt(), (ph * virtualZoom).toInt())
+            val pw = ((1510f - 1050f) * sx).toInt()
+            val ph = ((678f - 307f) * sy).toInt()
+            place(web, (1050f * sx).toInt(), (307f * sy).toInt(), (pw * virtualZoom).toInt(), (ph * virtualZoom).toInt())
             web.pivotX = 0f; web.pivotY = 0f
             web.scaleX = 1f / virtualZoom; web.scaleY = 1f / virtualZoom
-            art(urlBox, 1042f, 229f, 1424f, 267f)
-            art(prog, 988f, 352f, 1506f, 355.5f)
+            art(urlBox, 1105f, 200f, 1422f, 235f)
+            art(prog, 1050f, 304f, 1510f, 307f)
             val r = mapOf(
-                "back" to floatArrayOf(987f, 289f, 1044f, 340f),
-                "fwd" to floatArrayOf(1059f, 289f, 1116f, 340f),
-                "reload" to floatArrayOf(1129f, 289f, 1186f, 340f),
-                "home" to floatArrayOf(1198f, 289f, 1255f, 340f),
-                "star" to floatArrayOf(1269f, 289f, 1327f, 340f),
-                "dl" to floatArrayOf(1340f, 289f, 1397f, 340f),
-                "full" to floatArrayOf(1410f, 289f, 1466f, 340f),
-                "go" to floatArrayOf(1430f, 224f, 1510f, 272f),
-                "sh_home" to floatArrayOf(987f, 750f, 1128f, 822f),
-                "sh_yt" to floatArrayOf(1137f, 750f, 1292f, 822f),
-                "sh_gpt" to floatArrayOf(1300f, 750f, 1456f, 822f),
-                "sh_plus" to floatArrayOf(1462f, 750f, 1534f, 822f),
-                "w_min" to floatArrayOf(1388f, 166f, 1424f, 202f),
-                "w_max" to floatArrayOf(1430f, 166f, 1466f, 202f),
-                "w_close" to floatArrayOf(1472f, 166f, 1508f, 202f)
+                "back" to floatArrayOf(1054f, 254f, 1108f, 300f),
+                "fwd" to floatArrayOf(1118f, 254f, 1172f, 300f),
+                "reload" to floatArrayOf(1183f, 254f, 1236f, 300f),
+                "home" to floatArrayOf(1245f, 254f, 1297f, 300f),
+                "star" to floatArrayOf(1307f, 254f, 1360f, 300f),
+                "dl" to floatArrayOf(1370f, 254f, 1422f, 300f),
+                "full" to floatArrayOf(1431f, 254f, 1483f, 300f),
+                "go" to floatArrayOf(1427f, 196f, 1505f, 238f),
+                "sh_home" to floatArrayOf(1053f, 687f, 1175f, 746f),
+                "sh_yt" to floatArrayOf(1181f, 687f, 1311f, 746f),
+                "sh_gpt" to floatArrayOf(1317f, 687f, 1449f, 746f),
+                "sh_plus" to floatArrayOf(1458f, 687f, 1511f, 746f),
+                "w_min" to floatArrayOf(1390f, 143f, 1423f, 175f),
+                "w_max" to floatArrayOf(1430f, 143f, 1463f, 175f),
+                "w_close" to floatArrayOf(1469f, 143f, 1503f, 175f)
             )
             for ((id, v) in spots) {
                 val b = r[id] ?: continue
