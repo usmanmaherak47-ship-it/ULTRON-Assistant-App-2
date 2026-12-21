@@ -23,6 +23,9 @@ object Store {
     }
 
     fun dir(): File = ctx.filesDir
+    fun arr(n: String): JSONArray = load(n)
+    fun saveArr(n: String, a: JSONArray) = save(n, a)
+    fun prefsSnapshot(): Map<String, Any?> = p.all
     private fun file(n: String) = File(ctx.filesDir, n)
     private fun load(n: String): JSONArray = try { JSONArray(file(n).readText()) } catch (e: Exception) { JSONArray() }
     private fun save(n: String, a: JSONArray) { file(n).writeText(a.toString()) }
@@ -94,8 +97,11 @@ object Store {
         file("inbox.json").delete()
         file("journal.json").delete()
         file("sessions.json").delete()
+        file("mind.json").delete()
+        file("projects.json").delete()
+        file("missions.json").delete()
     }
-    fun bytes(): Long = file("memory.json").length() + file("chats.json").length() + file("journal.json").length() + file("tasks.json").length()
+    fun bytes(): Long = listOf("memory.json", "chats.json", "journal.json", "tasks.json", "sessions.json", "mind.json", "projects.json", "missions.json").sumOf { file(it).length() }
     fun resetAll() {
         p.edit().clear().apply()
         listOf("memory.json", "chats.json", "inbox.json", "avatar.png", "chars.json", "wa.json", "crash.log", "journal.json", "tasks.json", "sessions.json").forEach { file(it).delete() }

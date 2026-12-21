@@ -49,13 +49,15 @@ RULES:
 - Static stack: pure HTML/CSS/JS with NO external CDN, web fonts or remote images (phone may be offline). Data persists in localStorage, with realistic seed data created on first run in js/store.js. Admin login is client-side only.
 - Flask stack: app.py (host 127.0.0.1, port 5000, sqlite3, routes, session login for admin, if __name__ == '__main__' guard), requirements.txt (flask only), templates/*.html, static/css and static/js.
 - Python stack: main.py plus modules; it must run without user input (argparse defaults or a demo mode) and print clear results.
-- Files: shared files first (css, js, data, app.py), pages after. Max 22 files, each under 40 KB. Relative paths only. List EVERY file needed, including every page linked from the navigation.
+- Files: shared files first (css, js, data, app.py), pages after. Max 26 files, each under 40 KB. Relative paths only. List EVERY file needed, including every page linked from the navigation.
 - images: at most 4, paths ending .jpg, only when they really help; every image path used by pages must be listed here.
 - Choose a distinctive modern design (not generic): consistent palette, gradients, cards, shadows, smooth animations, mobile-first responsive.
+- Make it POWERFUL, not basic: working dark/light theme toggle (saved in localStorage), live search/filter/sort where there is a list, form validation with inline errors and toast messages, modal dialogs, tabs/accordions, animated counters, scroll-reveal animations, a sticky responsive navbar with mobile menu, 404/empty states, SEO meta tags, and a PWA manifest.json. Plan up to 26 files.
 Return JSON only."""
 
     private const val CODE_SYSTEM = """You are an expert developer writing ONE file of a larger project. Output ONLY the raw content of that file: no markdown fences, no explanations.
 Quality bar:
+- POWERFUL features in every page: scroll-reveal animations (IntersectionObserver), dark/light toggle saved in localStorage, form validation with inline errors and toast notifications, keyboard-accessible controls, semantic HTML with meta description and theme-color, respect prefers-reduced-motion, zero console errors.
 - Complete, production quality. Never leave TODO, placeholders, 'coming soon' or lorem ipsum. Write real content in the project's language (for Urdu use dir="rtl", lang="ur" and a font stack like 'Noto Nastaliq Urdu','Noto Naskh Arabic','Segoe UI',serif).
 - Mobile-first responsive layout, modern CSS (variables, flex/grid, gradients, soft shadows, rounded corners, hover and active states, smooth transitions, tasteful animations). Beautiful and consistent with the plan's design.
 - EVERY button, link, tab, filter, modal, form, menu and counter must actually work. Wire events in JavaScript after DOMContentLoaded and check for null before using elements. Navigation links must point to real files of the plan with correct relative paths from THIS file's folder (for example ../css/style.css from admin/index.html).
@@ -182,6 +184,7 @@ Rules: touch the fewest files needed. A visual change (colours, layout) usually 
         save(job)
         thread = null
         Memory.journal("coder", "$status: ${job.name} - ${summary.take(160)}")
+        Mind.recordProject(job.name, job.stack.ifBlank { "project" }, "$status: ${summary.take(300)}")
         try {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel("sara_task", "ULTRON tasks", NotificationManager.IMPORTANCE_HIGH))
@@ -538,12 +541,11 @@ Rules: touch the fewest files needed. A visual change (colours, layout) usually 
         if (admin != null) sb.append("Admin page: ${admin.optString("path")} (user ${admin.optString("user")} / pass ${admin.optString("pass")}, sirf is phone ke andar wali login). ")
         if (job.stack == "static") {
             Sites.ensureServer(ctx)
-            Sites.openChrome(ctx, Sites.url(n) + "?v=" + System.currentTimeMillis())
-            sb.append("Chrome mein khul gayi: ${Sites.url(n)}. ")
+            sb.append(Sites.openPreview(ctx, Sites.url(n) + "?v=" + System.currentTimeMillis())).append(". ")
         } else if (job.stack == "flask" && m.isEmpty()) {
             Termux.run(ctx, "cd \"\$HOME/sara_sites/$n\" && pip install -q -r requirements.txt; python app.py", true)
-            Thread { try { Thread.sleep(8000) } catch (e: InterruptedException) { }; Sites.openChrome(ctx, "http://localhost:5000") }.start()
-            sb.append("Flask server Termux terminal mein chal raha hai, Chrome http://localhost:5000 khul raha hai. ")
+            Thread { try { Thread.sleep(8000) } catch (e: InterruptedException) { }; Sites.openPreview(ctx, "http://localhost:5000") }.start()
+            sb.append("Flask server Termux terminal mein chal raha hai; 8 second baad ULTRON ke browser panel mein http://localhost:5000 khulegi (na khule to panel mein asli error dikhega). ")
         }
         if (job.leftovers.isNotEmpty()) sb.append("Baqi masle (poori tarah theek nahi huay): ${job.leftovers.take(3).joinToString("; ") { it.take(90) }}. Code Studio se 'Sudhaaro' dabao. ")
         else sb.append("Asli test mein koi error nahi mila. ")
@@ -558,8 +560,8 @@ Rules: touch the fewest files needed. A visual change (colours, layout) usually 
                 val m = mirrorProject(ctx, n)
                 if (m.isNotEmpty()) return "Termux ready nahi ya copy fail: ${m.take(80)}"
                 Termux.run(ctx, "cd \"\$HOME/sara_sites/$n\" && pip install -q -r requirements.txt; python app.py", true)
-                Thread { try { Thread.sleep(8000) } catch (e: InterruptedException) { }; Sites.openChrome(ctx, "http://localhost:5000") }.start()
-                "Flask server Termux terminal mein chal raha hai; 8 second mein Chrome http://localhost:5000 khulegi."
+                Thread { try { Thread.sleep(8000) } catch (e: InterruptedException) { }; Sites.openPreview(ctx, "http://localhost:5000") }.start()
+                "Flask server Termux terminal mein chal raha hai; 8 second mein ULTRON ke browser panel mein http://localhost:5000 khulegi."
             }
             "python" -> {
                 val m = mirrorProject(ctx, n)
@@ -569,8 +571,7 @@ Rules: touch the fewest files needed. A visual change (colours, layout) usually 
             }
             else -> {
                 if (Sites.ensureServer(ctx) < 0) return "local server start nahi hua"
-                Sites.openChrome(ctx, Sites.url(n) + "?v=" + System.currentTimeMillis())
-                "Chrome mein khola: ${Sites.url(n)}"
+                Sites.openPreview(ctx, Sites.url(n) + "?v=" + System.currentTimeMillis())
             }
         }
     }

@@ -30,6 +30,7 @@ object Sites {
         name.lowercase().replace(Regex("[^a-z0-9_-]+"), "-").trim('-').take(40).ifEmpty { "site" }
 
     fun save(ctx: Context, n: String, html: String) {
+        ActivityLog.file("save", "$n/index.html")
         val d = File(dir(ctx), n)
         d.mkdirs()
         File(d, "index.html").writeText(html, Charsets.UTF_8)
@@ -65,6 +66,7 @@ object Sites {
 
     /** Wahi website badalna (naya nahi). Purani copy index.prev.html mein. null = theek, warna error */
     fun update(ctx: Context, n: String, html: String): String? {
+        ActivityLog.file("update", "$n/index.html")
         val f = File(File(dir(ctx), n), "index.html")
         if (!f.isFile) return "website '$n' nahi mili"
         return try {
@@ -76,6 +78,7 @@ object Sites {
 
     /** Ek hissa dhoond kar badalna. "OK" ya "ERR: ..." */
     fun patch(ctx: Context, n: String, find: String, repl: String): String {
+        ActivityLog.file("patch", "$n/index.html")
         val html = read(ctx, n) ?: return "ERR: website '$n' nahi mili"
         if (find.isEmpty()) return "ERR: find text khali hai"
         var idx = 0
@@ -145,6 +148,7 @@ object Sites {
     }
 
     fun writeFile(ctx: Context, n: String, rel: String, content: String): Boolean {
+        ActivityLog.file("write", "$n/$rel (${content.length} chars)")
         val f = safe(ctx, n, rel) ?: return false
         return try { f.parentFile?.mkdirs(); f.writeText(content, Charsets.UTF_8); true } catch (e: Exception) { false }
     }
@@ -159,6 +163,7 @@ object Sites {
     }
 
     fun deleteFile(ctx: Context, n: String, rel: String): Boolean {
+        ActivityLog.file("delete", "$n/$rel")
         val f = safe(ctx, n, rel) ?: return false
         return f.isFile && f.delete()
     }
@@ -218,6 +223,15 @@ object Sites {
             ctx.contentResolver.openOutputStream(uri)?.use { it.write(data) }
             "Documents/ULTRON/$n.zip"
         } catch (e: Exception) { "" }
+    }
+
+    /** Local project ki preview ULTRON ke andar ke browser mein. ULTRON ki screen band ho to hi Chrome. */
+    fun openPreview(ctx: Context, url: String): String {
+        val r = WebAgent.preview(url)
+        if (r != null) return r
+        openChrome(ctx, url)
+        ActivityLog.info("ULTRON screen band thi, Chrome mein khola: $url")
+        return "ULTRON ki screen band thi, isliye Chrome mein khola: $url"
     }
 
     fun openChrome(ctx: Context, url: String) {

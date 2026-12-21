@@ -71,7 +71,7 @@ class Player {
     fun applyVoice() {
         try {
             if (Build.VERSION.SDK_INT >= 23) {
-                val pitch = (Store.i("pitch", 86) / 100f).coerceIn(0.70f, 1.10f)
+                val pitch = (Store.i("pitch", 100) / 100f).coerceIn(0.70f, 1.10f)
                 t.playbackParams = PlaybackParams().setSpeed(1.0f).setPitch(pitch)
             }
         } catch (_: Throwable) { }

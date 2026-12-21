@@ -23,12 +23,14 @@ object Actions {
         "install_app", "make_image", "run_task", "browser_open", "browser_search", "create_website", "update_website", "patch_website", "create_app", "build_apk", "build_project", "improve_project")
 
     /** Worker thread par chalta hai. done() result Gemini ko bhejta hai (ek hi baar). */
-    fun run(ctx: Context, name: String, a: JSONObject, done: (String) -> Unit) {
+    fun run(ctx: Context, name: String, a: JSONObject, done0: (String) -> Unit) {
+        val done: (String) -> Unit = { r -> ActivityLog.result(name, r); done0(r) }
         try {
             val svc = SaraAccessibilityService.inst
             Privacy.guard(name)?.let { done(it); return }
             Privacy.record(name, a)
             CrashLog.crumb("tool $name")
+            ActivityLog.tool(name, a)
             if (name in journaled) Memory.journal("kaam", name + " " + a.toString().take(160))
             when (name) {
                 "copy_text" -> {
@@ -36,6 +38,13 @@ object Actions {
                     done("clipboard mein copy ho gaya")
                 }
                 "recall" -> done(Memory.search(a.optString("query")))
+                "note_to_self" -> done(Mind.note(a.optString("kind", "idea"), a.optString("text")))
+                "my_notes" -> done(Mind.search(a.optString("query")))
+                "my_projects" -> done(Mind.projectsText())
+                "mission_create" -> done(Mind.missionCreate(a.optString("title"), a.optString("steps")))
+                "mission_step_done" -> done(Mind.missionDone(a.optString("note")))
+                "mission_status" -> done(Mind.missionStatus())
+                "mission_cancel" -> done(Mind.missionCancel())
                 "forget" -> { val n = Store.forgetFact(a.optString("text")); done(if (n > 0) "$n yaad hata di" else "aisi koi yaad nahi mili") }
                 "unlock_phone" -> done("Android lock-screen automation is disabled. Unlock the phone manually with Android security.")
                 "create_website" -> done(createWebsite(ctx, a.optString("name"), a.optString("html")))
@@ -70,7 +79,7 @@ object Actions {
                 "ask_ai_app" -> done(askAi(ctx, a.optString("app"), a.optString("prompt"), a.optInt("wait_seconds", 12)))
                 "open_url" -> if (a.optBoolean("external", false)) { val r = openUrl(ctx, a.optString("url")); settle(); done(r) } else done(WebAgent.exec("browser_open", a))
                 "web_search" -> if (a.optBoolean("external", false)) { val r = openUrl(ctx, "https://www.google.com/search?q=" + Uri.encode(a.optString("query"))); settle(); done(r) } else done(WebAgent.exec("browser_search", a))
-                "browser_open", "browser_search", "browser_read", "browser_links", "browser_click", "browser_type", "browser_scroll", "browser_nav" -> done(WebAgent.exec(name, a))
+                "browser_open", "browser_search", "browser_read", "browser_links", "browser_click", "browser_type", "browser_scroll", "browser_nav", "browser_history", "browser_screenshot" -> done(WebAgent.exec(name, a))
                 "remember" -> { if (Store.b("memory", true)) { Store.addFact(a.optString("fact")); done("saved") } else done("memory off hai") }
                 "read_screen" -> done(svc?.readScreen() ?: NOSVC)
                 "analyze_screen" -> if (svc == null) done(NOSVC) else svc.screenshot(done)
@@ -194,7 +203,7 @@ object Actions {
     // ---------------- websites / apps ----------------
     private fun siteReload(ctx: Context, n: String) {
         val port = Sites.ensureServer(ctx)
-        if (port > 0) openUrl(ctx, Sites.url(n) + "?v=" + System.currentTimeMillis())
+        if (port > 0) Sites.openPreview(ctx, Sites.url(n) + "?v=" + System.currentTimeMillis())
     }
 
     private fun mirror(ctx: Context, n: String, html: String): String {
@@ -216,9 +225,9 @@ object Actions {
         sb.append(mirror(ctx, n, html)).append('\n')
         val port = Sites.ensureServer(ctx)
         if (port > 0) {
-            openUrl(ctx, Sites.url(n))
-            sb.append("Chrome mein khola: ${Sites.url(n)} (server ULTRON ke andar chalta hai)")
+            sb.append(Sites.openPreview(ctx, Sites.url(n)))
         } else sb.append("Local server start nahi hua; Files app se Documents/ULTRON/$n.html kholo.")
+        Mind.recordProject(n, "website", Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)?.trim().orEmpty().ifBlank { "website $n" })
         Memory.journal("kaam", "website bani: $n")
         return sb.toString()
     }

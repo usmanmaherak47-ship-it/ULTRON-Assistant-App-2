@@ -9,8 +9,8 @@ android {
         applicationId = "com.sara.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        versionName = "1.0.8"
+        versionCode = 22
+        versionName = "1.0.10"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -44,6 +44,8 @@ object Termux {
     }
 
     private fun addLog(cmd: String, out: String) {
+        val bad = out.startsWith("Termux ko") || out.startsWith("Natija nahi") || out.contains("error:")
+        if (bad) ActivityLog.error("termux: ${cmd.take(80)} -> ${out.take(100)}") else ActivityLog.cmd("${cmd.take(80)} -> ${out.take(100)}")
         synchronized(log) { log.add(0, Log(System.currentTimeMillis(), cmd, out)); while (log.size > 30) log.removeAt(log.size - 1) }
         Memory.journal("termux", "$cmd -> ${out.take(120)}")
     }
@@ -64,6 +66,7 @@ object Termux {
         }
         askNotification(ctx, id, c)
         Brain.logd("termux approval: $c")
+        ActivityLog.cmd("manzoori maangi: ${c.take(100)}")
         return "Ye command badlav kar sakti hai, isliye manzoori chahiye: '$c'. Notification mein Allow dabao (ya Settings > Termux). User ko batao."
     }
 

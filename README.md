@@ -48,3 +48,21 @@ Source structure, resource XML, shell scripts, image resources and ZIP integrity
 3. For every update: raise `versionName` and `versionCode` in `app/build.gradle.kts`, then `bash release.sh "what changed"` (builds, pushes, creates a GitHub Release with ULTRON.apk).
 4. On the phone: Settings > About > Check for Updates (also checked automatically at app start every 6 hours). The app downloads the APK and opens the Android install screen; allow "Install unknown apps" for ULTRON once.
 Notes: the repo must be public for the app to read releases without a token. Updates install only over the same signing key, so keep building on the same phone/keystore. Never commit API keys.
+
+## v1.0.9 (phase 1)
+- Browser history (last 100 pages, saved in Store), tool `browser_history`, `WebAgent.capturePreview()` and tool `browser_screenshot`.
+- `ActivityLog`: last 200 real events (tools, URLs, files, Termux commands, errors). Settings > Connection > Activity Monitor shows them live.
+- Local project previews (Sites/Coder/Actions) open in the internal browser panel; Chrome is only a fallback when the ULTRON screen is closed. Failed loads show the real error inside the panel and in the log.
+- Not compiled by the author of this change: run `bash build.sh` and check for BUILD SUCCESSFUL.
+
+## v1.0.10
+- Female voice (Aoede by default, normal pitch) and a warm, expressive tone (Settings > Emotion style: Warm/Cheerful/Calm/Professional). The system prompt says ULTRON was created by Usman.
+- `Mind.kt`: ULTRON's own diary (`note_to_self`, `my_notes`), automatic project memory (`my_projects`), and persistent missions that split big jobs into small steps (`mission_create`, `mission_step_done`, `mission_status`, `mission_cancel`). Everything is injected into the prompt each session.
+- `Backup.kt`: full backup (memories, chats, diary, projects, missions, settings without API keys, text files of websites). 7 internal copies + Downloads/ULTRON_backup.json, auto every 12 h, restore from Settings > Memory Core.
+- Memory Core: big animated count-up tiles; larger text and entrance animations in Settings lists; Coder prompts now demand more powerful websites.
+- Not compiled by the author of this change.
+
+## Git workflow (small updates)
+- `bash github_login.sh` logs in without a browser (token or device code).
+- `bash github_setup.sh` creates a new repo and uploads the code once.
+- `bash apply_patch.sh patch.zip "message" [release]` applies only the changed files, commits and pushes only the diff; add `release` to also build the APK and publish a GitHub Release for the in-app updater.

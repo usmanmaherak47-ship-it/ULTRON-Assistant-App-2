@@ -99,7 +99,7 @@ class MainActivity : Activity(), Brain.UI {
         "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi",
         "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi",
         "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat")
-    private val emotions = listOf("Professional")
+    private val emotions = listOf("Warm", "Cheerful", "Calm", "Professional")
     private val bgNames = listOf("ULTRON Red Core", "Crimson Grid", "Dark Reactor", "Black Neon")
 
     private val bgD = arrayOf(
@@ -230,6 +230,9 @@ class MainActivity : Activity(), Brain.UI {
         "wa" -> "WhatsApp Assistant"
         "advanced" -> "Advanced"
         "diag" -> "Diagnostics"
+        "activity" -> "Activity Monitor"
+        "mind" -> "ULTRON ki Yaaddasht"
+        "projmem" -> "Projects ki Yaaddasht"
         "openrouter" -> "OpenRouter API"
         "language" -> "Language"
         "voice" -> "Voice"
@@ -270,17 +273,19 @@ class MainActivity : Activity(), Brain.UI {
         if (firstUltronSetup) {
             Store.put("name", "ULTRON")
             Store.put("lang", "Urdu")
-            Store.put("voice", "Charon")
+            Store.put("voice", "Aoede")
         }
         if (Store.s("lang").isBlank()) Store.put("lang", "Urdu")
-        if (Store.s("voice").isBlank() || Store.s("voice") == "Aoede") Store.put("voice", "Charon")
+        if (Store.s("voice").isBlank()) Store.put("voice", "Aoede")
         // ULTRON's requested visual mode: keep animated red reactor waves enabled by default.
         if (!Store.b("pitchSet", false)) { Store.put("pitch", 86); Store.put("pitchSet", true) }
+        // v1.0.10: ladki ki awaaz, normal pitch, narm jazbati andaaz (ek baar)
+        if (!Store.b("voiceV3", false)) { Store.put("voice", "Aoede"); Store.put("pitch", 100); Store.put("emotion", "Warm"); Store.put("voiceV3", true) }
         Store.put("anim", true)
         Store.put("animMode", "Waves")
         Store.put("edgeglow", true)
         Store.put("lip", true)
-        if (Store.s("emotion").isBlank() || Store.s("emotion") != "Professional") Store.put("emotion", "Professional")
+        if (Store.s("emotion").isBlank() || Store.s("emotion") !in emotions) Store.put("emotion", "Warm")
         if (Store.s("persona").isBlank() || Store.s("persona") != "Professional") Store.put("persona", "Professional")
         Store.put("mood", "Off")
         Store.put("nudge", false)
@@ -311,6 +316,7 @@ class MainActivity : Activity(), Brain.UI {
         askPerms()
         showCrash()
         Updater.autoCheck(this)
+        Thread { try { Backup.autoIfDue(applicationContext) } catch (_: Throwable) { } }.start()
     }
 
     override fun onResume() {
@@ -378,6 +384,7 @@ class MainActivity : Activity(), Brain.UI {
     }
     override fun onDestroy() {
         if (Brain.ui === this) Brain.ui = null
+        ActivityLog.listener = null
         try { WebAgent.release(applicationContext) } catch (_: Throwable) { }
         super.onDestroy()
     }
@@ -525,6 +532,7 @@ class MainActivity : Activity(), Brain.UI {
     private fun render(anim: Boolean = true) {
         try {
             CrashLog.crumb("screen $cur")
+            ActivityLog.listener = null
             ringAnim?.cancel(); ringAnim = null
             chatBox = null; chatScroll = null; micHolder = null
             val v = build()
@@ -653,8 +661,8 @@ class MainActivity : Activity(), Brain.UI {
         "viewchat" -> viewChat()
         "persona" -> choiceView(listOf("Professional"), "persona", "Professional")
         "language" -> choiceView(listOf("Urdu", "Hinglish", "Hindi", "English"), "lang", "Urdu")
-        "voice" -> choiceView(voices, "voice", "Charon")
-        "emotion" -> choiceView(emotions, "emotion", "Professional")
+        "voice" -> choiceView(voices, "voice", "Aoede")
+        "emotion" -> choiceView(emotions, "emotion", "Warm")
         "themes" -> rowsView(bgNames.mapIndexed { i, n -> Row(if (Store.i("bg", 0) == i) "check" else "circle", n, act = { Store.put("bg", i); render() }) })
         "interaction" -> interaction()
         "general" -> general()
@@ -671,6 +679,9 @@ class MainActivity : Activity(), Brain.UI {
         "wa" -> waScreen()
         "advanced" -> advanced()
         "diag" -> diagScreen()
+        "activity" -> activityScreen()
+        "mind" -> mindScreen()
+        "projmem" -> projMemScreen()
         "openrouter" -> openRouterScreen()
         "tasks" -> tasksScreen()
         "set_ai" -> setAi()
@@ -842,12 +853,12 @@ class MainActivity : Activity(), Brain.UI {
                     isFocusable = true
                     isClickable = r.act != null
                 }
-                card.put(badgeIcon(r.icon, 28, r.danger), dp(28), dp(28), r = 6)
+                card.put(badgeIcon(r.icon, 32, r.danger), dp(32), dp(32), r = 6)
                 val labels = lin().apply { gravity = Gravity.CENTER_VERTICAL }
-                labels.put(tv(r.title, 10.5f, if (r.danger) 0xFFEF4444.toInt() else Th.text, true).apply {
+                labels.put(tv(r.title, 13f, if (r.danger) 0xFFEF4444.toInt() else Th.text, true).apply {
                     maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                 })
-                if (r.sub.isNotBlank()) labels.put(tv(r.sub, 8.2f, Th.mut).apply {
+                if (r.sub.isNotBlank()) labels.put(tv(r.sub, 9.8f, Th.mut).apply {
                     maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                 })
                 card.put(labels, 0, -2, 1f, l = 6)
@@ -861,12 +872,12 @@ class MainActivity : Activity(), Brain.UI {
                 card.pressFx()
                 r.del?.let { action -> card.setOnLongClickListener { action(); true } }
                 if (Store.b("anim", true)) {
-                    card.alpha = 0f; card.translationY = dp(5).toFloat()
-                    card.animate().alpha(1f).translationY(0f).setDuration(150).setStartDelay(((index - from) * 14L).coerceAtMost(80L)).start()
+                    card.alpha = 0f; card.translationY = dp(12).toFloat()
+                    card.animate().alpha(1f).translationY(0f).setDuration(260).setStartDelay(((index - from) * 45L).coerceAtMost(260L)).start()
                 }
                 val lp = GridLayout.LayoutParams(
                     GridLayout.spec((index - from) / 2), GridLayout.spec((index - from) % 2, 1f)
-                ).apply { width = 0; height = dp(54); setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                ).apply { width = 0; height = dp(60); setMargins(dp(3), dp(3), dp(3), dp(3)) }
                 grid.addView(card, lp)
             }
             root.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -1272,32 +1283,104 @@ class MainActivity : Activity(), Brain.UI {
     private fun memory(): View {
         val head = lin()
         val on = Store.b("memory", true)
-        val top = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; background = glass(12); setPadding(dp(8), dp(3), dp(8), dp(3)) }
-        top.put(iv("brain", 0xFFFF4652.toInt()), dp(30), dp(30), r = 8)
+        val top = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; background = glass(12); setPadding(dp(10), dp(3), dp(10), dp(3)) }
+        top.put(iv("brain", 0xFFFF4652.toInt()), dp(32), dp(32), r = 10)
         val t = lin().apply { gravity = Gravity.CENTER_VERTICAL }
         val r = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
-        r.put(tv("Memory Status: ", 10.5f, Th.mut), -2)
-        r.put(tv(if (on) "Enabled" else "Disabled", 12.5f, if (on) 0xFF22C55E.toInt() else 0xFFEF4444.toInt(), true), -2)
+        r.put(tv("Memory Status: ", 11.5f, Th.mut), -2)
+        r.put(tv(if (on) "Enabled" else "Disabled", 14f, if (on) 0xFF22C55E.toInt() else 0xFFEF4444.toInt(), true), -2)
         t.put(r)
-        t.put(tv(if (on) "Your memories are active and secure." else "Naye chats save nahi honge.", 9f, Th.mut))
+        t.put(tv(if (on) "Lambi yaaddasht aur meri diary active aur mehfooz hain." else "Naye chats save nahi honge.", 9.5f, Th.mut))
         top.put(t, 0, -2, 1f)
         top.put(Switch(this).apply { isChecked = on; setOnCheckedChangeListener { _, v -> Store.put("memory", v); render() } }, -2, -2)
-        head.put(top, -1, dp(44), b = 3)
-        val st = lin(false).apply { background = glass(12); setPadding(dp(8), dp(3), dp(8), dp(3)); gravity = Gravity.CENTER_VERTICAL }
-        fun stat(v: String, l: String): LinearLayout = lin().apply { gravity = Gravity.CENTER; addView(tv(v, 15f, Th.text, true).apply { gravity = Gravity.CENTER }); addView(tv(l, 9f, Th.mut).apply { gravity = Gravity.CENTER }) }
-        st.put(stat(Store.chatCount().toString(), "Conversations"), 0, -2, 1f)
-        st.put(stat(Store.facts().size.toString(), "Memories"), 0, -2, 1f)
-        st.put(stat("${Store.bytes() / 1024} KB", "Used"), 0, -2, 1f)
-        head.put(st, -1, dp(42), b = 3)
+        head.put(top, -1, dp(46), b = 4)
+
+        // Bade, animated number tiles (0 se ginti tak chalte hain)
+        val tiles = lin(false)
+        fun tile(value: Int, label: String, col: Int, suffix: String = ""): LinearLayout {
+            val num = tv("0$suffix", 24f, col, true).apply { gravity = Gravity.CENTER }
+            val box = lin().apply { gravity = Gravity.CENTER; background = glass(12); setPadding(dp(3), dp(4), dp(3), dp(4)) }
+            box.addView(num)
+            box.addView(tv(label, 10f, Th.mut).apply { gravity = Gravity.CENTER; maxLines = 1 })
+            if (Store.b("anim", true)) {
+                android.animation.ValueAnimator.ofInt(0, value).apply {
+                    duration = 900
+                    addUpdateListener { num.text = "${it.animatedValue}$suffix" }
+                    start()
+                }
+                box.alpha = 0f; box.scaleX = 0.88f; box.scaleY = 0.88f
+                box.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320).start()
+            } else num.text = "$value$suffix"
+            return box
+        }
+        val kb = (Store.bytes() / 1024).toInt()
+        tiles.put(tile(Store.chatCount(), "Conversations", 0xFFFF6B76.toInt()), 0, -1, 1f, r = 4)
+        tiles.put(tile(Store.facts().size, "Yaadein", 0xFFFFC857.toInt()), 0, -1, 1f, r = 4)
+        tiles.put(tile(Mind.notes().size, "Meri diary", 0xFF63C7FF.toInt()), 0, -1, 1f, r = 4)
+        tiles.put(tile(Mind.projects().size, "Projects", 0xFF7CFFB2.toInt()), 0, -1, 1f, r = 4)
+        tiles.put(tile(kb, "Used", 0xFFE4E4E4.toInt(), " KB"), 0, -1, 1f)
+        head.put(tiles, -1, dp(66), b = 4)
+
+        val mission = Mind.activeMission()
         return rowsView(listOf(
-            Row("search", "Yaaddasht mein dhoondo", "Kab kya kaha / kya kaam kiya", act = { openDest("recall") }),
-            Row("play", "Task History", "Pichle tasks aur unke steps", act = { go("tasks") }),
-            Row("star", "Saved Preferences", "Tumhari yaad rakhi baatein", act = { go("facts") }),
+            Row("star", "Lambi yaaddasht (Facts)", "${Store.facts().size} yaadein jo ULTRON hamesha yaad rakhti hai", act = { go("facts") }),
+            Row("brain", "ULTRON ki apni yaaddasht", "${Mind.notes().size} diary notes: sabaq, faislay, khayal", act = { go("mind") }),
+            Row("sparkle", "Projects ki yaaddasht", "${Mind.projects().size} banaye huay projects", act = { go("projmem") }),
+            Row("bolt", "Active Mission", if (mission != null) mission.optString("title") else "Koi mission nahi (bade kaam khud chhote steps mein bantte hain)", act = { missionDialog() }),
             Row("chat", "Conversation Memory", "Past chats & context", act = { go("history") }),
             Row("sparkle", "Personalization Memory", "Your preferences", act = { go("personal") }),
-            Row("trash", "Clear Memory", "Erase all saved data", danger = true, act = {
-                confirm("Saari yaaddasht aur chats mit jayengi. Pakka?") { Store.clearMemory(); render() }
+            Row("copy", "Backup abhi banao", "Andar 7 backup + Downloads/ULTRON_backup.json", act = {
+                toast("Backup ban raha hai...")
+                Thread { val m = Backup.backupNow(applicationContext); hd.post { toast(m) } }.start()
+            }),
+            Row("clock", "Backup se wapas lao", "${Backup.internalFiles(this).size} backup maujood", act = { restoreDialog() }),
+            Row("clock", "Auto backup (har 12 ghante)", "Chupke se naya backup", sw = Store.b("autobackup", true), onSw = { Store.put("autobackup", it) }),
+            Row("trash", "Clear Memory", "Yaadein, chats, meri diary, projects mitao (backups bache rahenge)", danger = true, act = {
+                confirm("Saari yaaddasht, chats, diary aur projects ki yaaddasht mit jayengi. Backup files bachi rahengi. Pakka?") { Store.clearMemory(); render() }
             })), head, rowsPerPage = 4)
+    }
+
+    private fun missionDialog() {
+        AlertDialog.Builder(this).setTitle("Active Mission").setMessage(Mind.missionStatus())
+            .setPositiveButton("Theek hai", null)
+            .setNeutralButton("Mission radd karo") { _, _ -> toast(Mind.missionCancel()); render(false) }.show()
+    }
+
+    private fun restoreDialog() {
+        val files = Backup.internalFiles(this)
+        val names = ArrayList<String>(files.map { Backup.label(it) })
+        names.add("Downloads/ULTRON_backup.json se")
+        AlertDialog.Builder(this).setTitle("Backup chuno").setItems(names.toTypedArray()) { _, i ->
+            confirm("Maujooda data is backup se badal jayega (pehle ek safety backup ban jata hai). Pakka?") {
+                Thread {
+                    val m = if (i < files.size) Backup.restore(applicationContext, files[i]) else Backup.restoreFromDownloads(applicationContext)
+                    hd.post { toast(m); render(false) }
+                }.start()
+            }
+        }.setNegativeButton("Band", null).show()
+    }
+
+    private fun mindScreen(): View {
+        val fmt = java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.getDefault())
+        val notes = Mind.notes()
+        val rows = if (notes.isEmpty()) listOf(Row("info", "Abhi diary khali hai", "ULTRON kuch seekhe ya faisla le to yahan khud likhegi"))
+        else notes.mapIndexed { i, n ->
+            Row("star", n.text.take(70), "${n.kind} | ${fmt.format(java.util.Date(n.ts))}  (dabao = poora, dabaye rakho = hatao)",
+                act = { AlertDialog.Builder(this).setTitle(n.kind).setMessage(n.text).setPositiveButton("Theek hai", null).show() },
+                del = { confirm("Ye note hata dun?") { Mind.delNote(i); render(false) } })
+        }
+        return rowsView(rows)
+    }
+
+    private fun projMemScreen(): View {
+        val fmt = java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.getDefault())
+        val l = Mind.projects()
+        val rows = if (l.isEmpty()) listOf(Row("info", "Abhi koi project nahi", "Website ya project banaye ge to yahan darj hoga"))
+        else l.map { o ->
+            Row("sparkle", o.optString("name"), "${o.optString("kind")} | ${fmt.format(java.util.Date(o.optLong("ts")))} | ${o.optString("summary").take(60)}",
+                act = { AlertDialog.Builder(this).setTitle(o.optString("name")).setMessage(o.optString("summary")).setPositiveButton("Theek hai", null).show() })
+        }
+        return rowsView(rows)
     }
 
     private fun facts(): View {
@@ -1585,24 +1668,28 @@ class MainActivity : Activity(), Brain.UI {
                 val card = lin().apply {
                     background = glass(12); setPadding(dp(6), dp(3), dp(6), dp(3)); elevation = dp(2).toFloat()
                 }
-                card.put(tv(title, 9.6f, Th.ac, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, b = 2)
+                card.put(tv(title, 12f, Th.ac, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, b = 2)
                 rows.forEach { row ->
-                    val line = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(31); isFocusable = true; isClickable = row.act != null }
-                    line.put(badgeIcon(row.icon, 19, row.danger), dp(19), dp(19), r = 3)
+                    val line = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(42); isFocusable = true; isClickable = row.act != null }
+                    line.put(badgeIcon(row.icon, 26, row.danger), dp(26), dp(26), r = 4)
                     val labels = lin().apply { gravity = Gravity.CENTER_VERTICAL }
-                    labels.put(tv(row.title, 8.8f, if (row.danger) 0xFFEF4444.toInt() else Th.text, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                    if (row.sub.isNotBlank()) labels.put(tv(row.sub, 7.0f, Th.mut).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    labels.put(tv(row.title, 12f, if (row.danger) 0xFFEF4444.toInt() else Th.text, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    if (row.sub.isNotBlank()) labels.put(tv(row.sub, 9f, Th.mut).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
                     line.put(labels, 0, -2, 1f, l = 4)
                     if (row.sw != null) line.put(Switch(this).apply {
                         isChecked = row.sw == true; scaleX = 0.62f; scaleY = 0.62f
                         setOnCheckedChangeListener { _, checked -> row.onSw?.invoke(checked) }
                     }, -2, dp(28), l = 1)
                     else if (row.badge != null) line.put(tv(row.badge, 6.8f, if (row.badge == "ON" || row.badge == "Always ON") 0xFF22C55E.toInt() else Th.mut, true), -2, -2, l = 2)
-                    else if (row.act != null) line.put(iv("chev", Th.ac), dp(9), dp(9), l = 2)
+                    else if (row.act != null) line.put(iv("chev", Th.ac), dp(12), dp(12), l = 2)
                     row.act?.let { action -> line.setOnClickListener { action() } }
                     line.pressFx()
                     row.del?.let { action -> line.setOnLongClickListener { action(); true } }
-                    card.addView(line, LinearLayout.LayoutParams(-1, dp(32)))
+                    if (Store.b("anim", true)) {
+                        line.alpha = 0f; line.translationX = dp(14).toFloat()
+                        line.animate().alpha(1f).translationX(0f).setDuration(280).setStartDelay((card.childCount * 55L).coerceAtMost(330L)).start()
+                    }
+                    card.addView(line, LinearLayout.LayoutParams(-1, dp(44)))
                 }
                 val lp = GridLayout.LayoutParams(GridLayout.spec(0), GridLayout.spec(idx - page * perPage, 1f)).apply {
                     width = 0; height = -1; setMargins(dp(3), dp(3), dp(3), dp(3))
@@ -1850,8 +1937,8 @@ class MainActivity : Activity(), Brain.UI {
             Row("grid", "Character Library", "Saved characters", act = { go("characters") }),
             Row("sliders", "Adjust Character", "Zoom, jagah, hont", act = { go("charedit") })),
         "VOICE & BEHAVIOUR" to listOf(
-            Row("volume", "Male voice", Store.s("voice", "Charon"), act = { go("voice") }),
-            Row("wave", "Awaaz ki bhaari (deep)", "Pitch ${Store.i("pitch", 86)}% | kam = zyada bhaari", act = { choosePitch() }),
+            Row("volume", "Awaaz (ladki)", Store.s("voice", "Aoede"), act = { go("voice") }),
+            Row("wave", "Awaaz ka pitch", "Pitch ${Store.i("pitch", 100)}% | kam = zyada bhaari", act = { choosePitch() }),
             Row("brain", "Operating style", "Neutral, professional, task-focused", act = { toast("ULTRON ka neutral professional mode active hai") })),
         "PERSONALIZATION" to listOf(
             Row("smile", "Naam (tumhara aur ULTRON ka)", Store.s("user").ifEmpty { "Set nahi" } + " | " + name(), act = { editProfile() })),
@@ -2007,10 +2094,11 @@ class MainActivity : Activity(), Brain.UI {
     // ---------------- websites ----------------
     private fun openSite(n: String) {
         val port = Sites.ensureServer(applicationContext)
-        if (port < 0) { toast("Local server start nahi hua"); return }
-        val u = Uri.parse(Sites.url(n))
-        try { startActivity(Intent(Intent.ACTION_VIEW, u).setPackage("com.android.chrome")) }
-        catch (e: Exception) { try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (e2: Exception) { toast("Browser nahi mila") } }
+        if (port < 0) { toast("Local server start nahi hua"); ActivityLog.error("local server start nahi hua"); return }
+        ActivityLog.url("preview ${Sites.url(n)}")
+        tab("home")
+        WebAgent.userLoad(Sites.url(n))
+        toast("Preview ULTRON ke browser panel mein khul raha hai")
     }
 
     private var studioText = ""
@@ -2145,7 +2233,8 @@ class MainActivity : Activity(), Brain.UI {
             Row("bolt", "Auto Reconnect", "Connection toote to khud dobara judna", sw = Store.b("reconnect", true), onSw = { Store.put("reconnect", it) }),
             Row("clock", "Lambi Baat (Session Resume)", "Lambi baat-cheet na toote", sw = Store.b("extras", true), onSw = { Store.put("extras", it) }),
             Row("mic", "Bolte waqt mic band", "Apni awaaz se khud ko na roke (speaker par ON rakho)", sw = Store.b("halfduplex", true), onSw = { Store.put("halfduplex", it) }),
-            Row("info", "Diagnostics", "Connection test, log aur crash report", act = { go("diag") })
+            Row("info", "Diagnostics", "Connection test, log aur crash report", act = { go("diag") }),
+            Row("info", "Activity Monitor", "Tool, browser, file aur Termux ke asli events (live)", act = { go("activity") })
         ),
         "PHONE CONTROL" to listOf(
             Row("access", "Phone Control", "Apps, reading, typing, gestures", sw = Store.b("phone", true), onSw = { Store.put("phone", it) }),
@@ -2212,7 +2301,7 @@ class MainActivity : Activity(), Brain.UI {
 
     private fun moodScreen(): View = rowsView(listOf(
         Row("brain", "ULTRON operating mode", "Neutral, analytical, professional; moods and nok-jhok are disabled."),
-        Row("volume", "Male voice", Store.s("voice", "Charon"), act = { go("voice") }),
+        Row("volume", "Awaaz (ladki)", Store.s("voice", "Aoede"), act = { go("voice") }),
         Row("info", "Robot movement", "Helmet/body stable rahega; sirf awaaz chalne par lower speaker grille audio ke saath animate hoti hai.")
     ), compact = true)
 
@@ -2275,6 +2364,51 @@ class MainActivity : Activity(), Brain.UI {
         for (e in log) rows.add(Row("chat", e.who + ": " + e.msg.take(40), fmt(e.t) + " | " + e.reply.take(70)))
         rows.add(Row("info", "Kaise kaam karta hai", "Naya message aane par ULTRON jawab likhti hai. Paise, OTP, pakka waada ya sensitive baat par khud jawab nahi deti, sirf tumhe batati hai. Sab jawab direct-reply se jate hain, WhatsApp kholna nahi padta."))
         return rowsView(rows, compact = true)
+    }
+
+    /** Live Activity Monitor: ActivityLog ke asli events (aakhri 200). */
+    private fun activityScreen(): View {
+        val sc = ScrollView(this).apply { clipChildren = false; clipToPadding = false }
+        val col = lin()
+        val bar = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(2), dp(4), dp(6)) }
+        val count = tv("", 10f, Th.mut)
+        bar.put(count, 0, -2, 1f)
+        fun pill(t: String, act: () -> Unit): TextView = tv(t, 11f, Th.text, true).apply {
+            background = glass(10); setPadding(dp(14), dp(6), dp(14), dp(6)); setOnClickListener { act() }
+        }
+        bar.put(pill("Copy") {
+            (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("activity", ActivityLog.asText()))
+            toast("Log copy ho gaya")
+        }, -2, -2, r = 6)
+        bar.put(pill("Clear") { ActivityLog.clear() }, -2, -2)
+        col.put(bar)
+        val body = tv("", 10.5f, Th.text).apply { typeface = Typeface.MONOSPACE; setTextIsSelectable(true); setPadding(dp(6), dp(2), dp(6), dp(10)) }
+        col.put(body)
+        sc.addView(col)
+        fun colorOf(k: ActivityLog.Kind): Int = when (k) {
+            ActivityLog.Kind.ERROR -> 0xFFFF5A66.toInt()
+            ActivityLog.Kind.URL -> 0xFF63C7FF.toInt()
+            ActivityLog.Kind.FILE -> 0xFFFFD166.toInt()
+            ActivityLog.Kind.CMD -> 0xFFFFA45C.toInt()
+            ActivityLog.Kind.TOOL -> 0xFFFFE4E6.toInt()
+            ActivityLog.Kind.INFO -> 0xFF9A8A8C.toInt()
+        }
+        fun refresh() {
+            val l = ActivityLog.snapshot()
+            count.text = "${l.size}/200 asli events | live"
+            val sb = android.text.SpannableStringBuilder()
+            if (l.isEmpty()) sb.append("Abhi koi event nahi. ULTRON koi tool, browser page, file ya Termux command chalayega to yahan nazar aayega.")
+            for (e in l) {
+                val start = sb.length
+                sb.append(ActivityLog.time(e)).append(" [").append(e.kind.name).append("] ").append(e.text).append('\n')
+                sb.setSpan(android.text.style.ForegroundColorSpan(colorOf(e.kind)), start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            body.text = sb
+            sc.post { sc.fullScroll(View.FOCUS_DOWN) }
+        }
+        refresh()
+        ActivityLog.listener = { hd.post { if (cur == "activity") refresh() } }
+        return sc
     }
 
     private fun diagScreen(): View {
@@ -2776,6 +2910,7 @@ class MainActivity : Activity(), Brain.UI {
             Row("sparkle", "Check for Updates", if (Updater.validRepo()) "GitHub: ${Updater.repo()}" else "Repo set nahi", act = { checkUpdate() }),
             Row("gear", "GitHub repo badlo", Store.s("gh_repo").ifBlank { "owner/ULTRON" }, act = { askRepo { render(false) } }),
             Row("clock", "Auto update check", "App kholte hi naya version dhoondo", sw = Store.b("autoupd", true), onSw = { Store.put("autoupd", it) }),
+            Row("user", "Banane wala", "Usman (ULTRON ke creator)"),
             Row("info", "Version", "${ver()} | 5 baar tap = Advanced", act = {
                 verTaps++
                 if (verTaps >= 5) { verTaps = 0; go("advanced") } else if (verTaps >= 3) toast("${5 - verTaps} baar aur")

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -36,6 +37,10 @@ import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -55,6 +60,113 @@ object WebAgent {
     @Volatile var progress = 100
     @Volatile var onProgress: ((Int) -> Unit)? = null
     @Volatile var onUrl: ((String) -> Unit)? = null
+    /** Aakhri main-frame error (khali = theek). Preview/open iski madad se asli natija batate hain. */
+    @Volatile var lastError: String? = null
+
+    // ------------------------------------------------------------------ history (aakhri 100 pages)
+    private val hist = ArrayList<Triple<String, String, Long>>()   // title, url, waqt
+    private var histLoaded = false
+
+    @Synchronized private fun loadHistory() {
+        if (histLoaded) return
+        histLoaded = true
+        try {
+            val a = JSONArray(Store.s("web_history", "[]"))
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                hist.add(Triple(o.optString("t"), o.optString("u"), o.optLong("ts")))
+            }
+        } catch (_: Throwable) { }
+    }
+
+    @Synchronized fun addHistory(title: String?, url: String?) {
+        if (url.isNullOrBlank() || !(url.startsWith("http://") || url.startsWith("https://"))) return
+        loadHistory()
+        val now = System.currentTimeMillis()
+        val last = hist.lastOrNull()
+        if (last != null && last.second == url) hist[hist.size - 1] = Triple(title?.takeIf { it.isNotBlank() } ?: last.first, url, now)
+        else hist.add(Triple(title.orEmpty(), url, now))
+        while (hist.size > 100) hist.removeAt(0)
+        try {
+            val a = JSONArray()
+            for (h in hist) a.put(JSONObject().put("t", h.first.take(120)).put("u", h.second.take(500)).put("ts", h.third))
+            Store.put("web_history", a.toString())
+        } catch (_: Throwable) { }
+    }
+
+    /** Naya pehle. */
+    @Synchronized fun history(): List<Triple<String, String, Long>> { loadHistory(); return hist.reversed() }
+    @Synchronized fun clearHistory() { loadHistory(); hist.clear(); Store.put("web_history", "[]") }
+
+    private fun history(query: String, limit: Int): String {
+        val q = query.trim()
+        val l = history().filter { q.isEmpty() || it.first.contains(q, true) || it.second.contains(q, true) }.take(limit.coerceIn(1, 50))
+        if (l.isEmpty()) return if (q.isEmpty()) "History khali hai" else "'$q' se koi page nahi mila"
+        val f = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
+        return l.withIndex().joinToString("\n") { (i, h) -> "${i + 1}. ${h.first.ifBlank { "(title nahi)" }.take(60)} - ${h.second.take(90)} (${f.format(Date(h.third))})" }
+    }
+
+    // ------------------------------------------------------------------ preview bitmap
+    /** WebView ki maujooda tasveer (maxWidth tak chhoti). Panel nazar na aaye to null. */
+    fun capturePreview(maxWidth: Int = 1024): Bitmap? {
+        val w = web ?: return null
+        val latch = CountDownLatch(1)
+        val out = arrayOfNulls<Bitmap>(1)
+        main.post {
+            try {
+                if (w.width > 0 && w.height > 0) {
+                    val sc = minOf(1f, maxWidth.toFloat() / w.width)
+                    val bmp = Bitmap.createBitmap((w.width * sc).toInt().coerceAtLeast(1), (w.height * sc).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                    val c = Canvas(bmp)
+                    c.scale(sc, sc)
+                    w.draw(c)
+                    out[0] = bmp
+                }
+            } catch (_: Throwable) { }
+            latch.countDown()
+        }
+        latch.await(4, TimeUnit.SECONDS)
+        return out[0]
+    }
+
+    private fun screenshot(): String {
+        val bmp = capturePreview(1024) ?: return "NAHI hua: screenshot nahi ban saka (browser panel nazar nahi aa raha)"
+        val ctx = web?.context?.applicationContext ?: return "NAHI hua: context nahi mila"
+        return try {
+            val f = File(File(ctx.filesDir, "previews").also { it.mkdirs() }, "last.jpg")
+            f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+            ActivityLog.file("screenshot", f.name)
+            "Screenshot save hua: ${f.absolutePath} (${bmp.width}x${bmp.height})"
+        } catch (e: Throwable) { "NAHI hua: ${e.message}" } finally { bmp.recycle() }
+    }
+
+    /**
+     * Local project (localhost) ki preview ULTRON ke apne browser panel mein. Wapas: natija ka text,
+     * ya null agar ULTRON ki screen band hai (tab Sites.openPreview Chrome use karta hai).
+     */
+    fun preview(url: String): String? {
+        if (web == null && Brain.ui == null) return null
+        ensureVisible()?.let { return null }
+        lastError = null
+        note("Preview: " + host(url))
+        ActivityLog.url("preview $url")
+        loadAndWait(url)
+        val e = lastError
+        val (t, u) = pageInfo()
+        return if (e != null) "PREVIEW FAIL: $e" else "Preview ULTRON ke browser panel mein khul gaya: ${t.ifBlank { u }} ($u)"
+    }
+
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    fun errorPage(url: String, desc: String, code: Int): String {
+        val local = url.contains("localhost") || url.contains("127.0.0.1")
+        val hint = if (local) "Local server chal raha hai? Website ka server ULTRON khud chalata hai; Flask/Python project ho to pehle Termux mein run karo."
+        else "Internet check karo ya address dobara likho."
+        return "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
+            "<body style='background:#0b0406;color:#ffd9dc;font-family:sans-serif;padding:18px'>" +
+            "<h2 style='color:#ff3a4c'>Page load nahi hua</h2><p>${esc(url)}</p>" +
+            "<p><b>${esc(desc)}</b> (code $code)</p><p>$hint</p><p>Reload dabao ya address dubara daalo.</p></body></html>"
+    }
 
     fun note(s: String) { status = s.take(60); statusAt = System.currentTimeMillis() }
 
@@ -64,6 +176,7 @@ object WebAgent {
     // ------------------------------------------------------------------ WebView lifecycle
     @SuppressLint("SetJavaScriptEnabled")
     fun ensure(activity: Context): WebView {
+        loadHistory()
         web?.let { w ->
             (w.context as? MutableContextWrapper)?.baseContext = activity
             return w
@@ -116,6 +229,8 @@ object WebAgent {
 
             override fun onPageStarted(v: WebView, url: String?, favicon: Bitmap?) {
                 loading = true
+                lastError = null
+                if (url != null) ActivityLog.url("load $url")
                 progress = 5
                 onProgress?.invoke(5)
                 if (url != null) onUrl?.invoke(url)
@@ -123,6 +238,8 @@ object WebAgent {
 
             override fun onPageFinished(v: WebView, url: String?) {
                 loading = false
+                addHistory(v.title, url)
+                ActivityLog.url("done ${(v.title ?: "").take(40)} | ${url ?: ""}")
                 progress = 100
                 onProgress?.invoke(100)
                 if (url != null) onUrl?.invoke(url)
@@ -137,7 +254,25 @@ object WebAgent {
             }
 
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: android.webkit.WebResourceError) {
-                if (r.isForMainFrame) note("Page load nahi hua")
+                if (!r.isForMainFrame) return
+                val u = r.url.toString()
+                val d = e.description?.toString() ?: ""
+                lastError = "$d (code ${e.errorCode}) - $u"
+                note("Page load nahi hua")
+                ActivityLog.error("page error: $d (code ${e.errorCode}) - $u")
+                v.loadDataWithBaseURL(u, errorPage(u, d, e.errorCode), "text/html", "utf-8", u)
+            }
+
+            override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, resp: android.webkit.WebResourceResponse) {
+                if (!r.isForMainFrame || resp.statusCode < 400) return
+                lastError = "HTTP ${resp.statusCode} - ${r.url}"
+                ActivityLog.error("page error: HTTP ${resp.statusCode} - ${r.url}")
+            }
+
+            override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean {
+                ActivityLog.error("Browser engine band hua (crash=${d.didCrash()}). ULTRON dobara kholo.")
+                note("Browser engine band hua")
+                return true
             }
         }
         w.webChromeClient = object : WebChromeClient() {
@@ -158,6 +293,7 @@ object WebAgent {
                 req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
                 (w.context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
                 note("Download: $name")
+                ActivityLog.file("download", name)
             } catch (_: Throwable) { note("Download nahi ho saka") }
         }
         web = w
@@ -249,6 +385,8 @@ object WebAgent {
     // ------------------------------------------------------------------ tools (worker thread)
     fun exec(name: String, a: JSONObject): String {
         return try {
+            if (name == "browser_history") return history(a.optString("query"), a.optInt("limit", 15))
+            if (name == "browser_screenshot") return screenshot()
             ensureVisible()?.let { return it }
             when (name) {
                 "browser_open" -> open(a.optString("url"))
@@ -491,6 +629,7 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
         val arr = readMarks()
         val titles = ArrayList<String>()
         titles.add("★  Is page ko save karo")
+        titles.add("🕘  History dekho")
         for (i in 0 until arr.length()) titles.add(arr.optJSONObject(i)?.optString("t").orEmpty().ifBlank { arr.optJSONObject(i)?.optString("u").orEmpty() }.take(48))
         AlertDialog.Builder(act).setTitle("ULTRON Browser - Saved pages")
             .setItems(titles.toTypedArray()) { _, which ->
@@ -501,11 +640,23 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
                     n.put(JSONObject().put("t", web.title ?: u).put("u", u))
                     Store.put("bookmarks", n.toString())
                     Toast.makeText(act, "Page save ho gaya", Toast.LENGTH_SHORT).show()
+                } else if (which == 1) {
+                    showHistory()
                 } else {
-                    arr.optJSONObject(which - 1)?.optString("u")?.let { WebAgent.userLoad(it) }
+                    arr.optJSONObject(which - 2)?.optString("u")?.let { WebAgent.userLoad(it) }
                 }
             }
             .setNeutralButton("Saare hatao") { _, _ -> Store.put("bookmarks", "[]") }
+            .setNegativeButton("Band", null).show()
+    }
+
+    private fun showHistory() {
+        val h = WebAgent.history()
+        if (h.isEmpty()) { Toast.makeText(act, "History khali hai", Toast.LENGTH_SHORT).show(); return }
+        val shown = h.take(40)
+        AlertDialog.Builder(act).setTitle("History (${h.size})")
+            .setItems(shown.map { it.first.ifBlank { it.second }.take(52) }.toTypedArray()) { _, i -> WebAgent.userLoad(shown[i].second) }
+            .setNeutralButton("Saaf karo") { _, _ -> WebAgent.clearHistory() }
             .setNegativeButton("Band", null).show()
     }
 
