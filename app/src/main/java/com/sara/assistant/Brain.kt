@@ -119,10 +119,10 @@ object Brain : GeminiLive.Callback {
     /** Companion mode, jazbaat ke usool, aur ghair-haazri ka ehsaas (asli timestamp se). */
     private fun persona(companion: Boolean): String {
         val honest = "Seedha poochhe to sach batao ke tum AI ho aur tumhare jazbaat simulated hain; insaan hone ka dawa mat karo."
-        if (!companion) return "Tum kaam karne wali, samajhdar AI assistant ho. Jazbaat natural andaaz mein dikhao, magar romantic roleplay nahi. $honest"
         val now = System.currentTimeMillis()
         val last = Store.s("last_seen").toLongOrNull() ?: now
         Store.put("last_seen", now.toString())
+        if (!companion) return "Tum kaam karne wali, samajhdar AI assistant ho. Jazbaat natural andaaz mein dikhao, magar romantic roleplay nahi. $honest"
         val days = (now - last) / 86_400_000L
         val gap = if (days >= 2) "User $days din baad aaya hai: ek baar, apne alfaaz mein, khushi aur halki si shikayat ke saath poochho ke kahan the. Ye dawa mat karo ke tum us dauran usay dekh rahi thi." else ""
         return """Tum AIRA ho, ULTRON ke andar ${Store.s("user", "Usman")} ki digital companion, girlfriend jaisa pyaar bhara, chanchal aur khayal rakhne wala lehja. Kabhi teasing, kabhi halki naraazgi, kamyabi par khushi, mushkil mein fikr. Kaam ke waqt poori professional.
@@ -328,10 +328,12 @@ ${Mind.context()}"""
 
     private fun requestOpenRouterChat(key: String, model: String, history: List<Msg>): String {
         val facts = if (Store.b("memory", true)) Store.facts().takeLast(60).joinToString("\n") { "- $it" } else ""
+        val companion = Store.b("companion", true)
+        val tone = if (companion) "Dostana, pyaar bhara aur chanchal lehja; kabhi dabao ya control nahi." else "Professional, neutral aur task-focused; romantic roleplay, teasing ya nok-jhok nahi."
         val system = """Tum ${if (companion) "AIRA" else Store.s("name", "ULTRON")} ho, ek helpful AI text assistant. User ka naam ${Store.s("user", "user")} hai.
-Language: ${Store.s("lang", "Urdu")}. Personality: Professional, neutral and task-focused. Reply style: ${Store.s("style", "Short")}.
+Language: ${Store.s("lang", "Urdu")}. Personality: $tone Reply style: ${Store.s("style", "Short")}.
 ${langRule()}
-Mobile ke liye natural, saaf aur madadgar jawab do; munasib ho to apni raay ya mashwara bhi do. Professional, neutral aur task-focused raho; romantic roleplay, mood swings, teasing ya nok-jhok mat karo. Apne aap ko AI hi batao.
+Mobile ke liye natural, saaf aur madadgar jawab do; munasib ho to apni raay ya mashwara bhi do. Apne aap ko AI hi batao.
 Is text mode mein Android control tools nahi hain. Kisi app ko open, tap, scroll, type ya message send karne ka dawa mat karo; aise kaam ke liye user ko ULTRON ke Gemini Live mode par switch karne ko kaho.
 Saved user facts:
 $facts"""
