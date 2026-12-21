@@ -1,0 +1,604 @@
+package com.sara.assistant
+
+import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.content.MutableContextWrapper
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.net.Uri
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * ULTRON ka apna browser agent. Ek hi WebView poori app mein zinda rehta hai (screens badalne par
+ * bhi page nahi khota). Voice assistant ke tools (browser_open / browser_search / browser_read ...)
+ * isi WebView ko chalate hain, aur natija dashboard ke Web Browser panel mein dikhta hai.
+ */
+object WebAgent {
+    const val HOME = "https://www.google.com/"
+    private val main = Handler(Looper.getMainLooper())
+
+    @Volatile var web: WebView? = null
+    @Volatile var loading = false
+    @Volatile var status = "Ready"
+    @Volatile var statusAt = 0L
+    @Volatile var progress = 100
+    @Volatile var onProgress: ((Int) -> Unit)? = null
+    @Volatile var onUrl: ((String) -> Unit)? = null
+
+    fun note(s: String) { status = s.take(60); statusAt = System.currentTimeMillis() }
+
+    /** Agent abhi kaam kar raha hai? (dashboard ka status text isi se chalta hai) */
+    fun busy(): Boolean = loading || System.currentTimeMillis() - statusAt < 7000
+
+    // ------------------------------------------------------------------ WebView lifecycle
+    @SuppressLint("SetJavaScriptEnabled")
+    fun ensure(activity: Context): WebView {
+        web?.let { w ->
+            (w.context as? MutableContextWrapper)?.baseContext = activity
+            return w
+        }
+        val w = WebView(MutableContextWrapper(activity))
+        val s = w.settings
+        s.javaScriptEnabled = true
+        s.domStorageEnabled = true
+        s.databaseEnabled = true
+        s.loadWithOverviewMode = true
+        s.useWideViewPort = true
+        s.setSupportZoom(true)
+        s.builtInZoomControls = true
+        s.displayZoomControls = false
+        s.mediaPlaybackRequiresUserGesture = false
+        s.javaScriptCanOpenWindowsAutomatically = false
+        s.setSupportMultipleWindows(false)
+        s.allowFileAccess = false
+        s.allowContentAccess = false
+        s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        // Embedded-WebView marker hata do taaki Google/YouTube normal mobile page dein.
+        try {
+            s.userAgentString = s.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
+        } catch (_: Throwable) { }
+        try {
+            CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(w, true) }
+        } catch (_: Throwable) { }
+        w.setBackgroundColor(Color.BLACK)
+        w.isVerticalScrollBarEnabled = false
+        w.isHorizontalScrollBarEnabled = false
+        w.overScrollMode = View.OVER_SCROLL_NEVER
+
+        w.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                val sc = r.url.scheme ?: ""
+                if (sc == "http" || sc == "https" || sc == "about") return false
+                // whatsapp:, market:, tel:, intent: jaise links se asli app khul jaye.
+                try {
+                    val i = if (sc == "intent") Intent.parseUri(r.url.toString(), Intent.URI_INTENT_SCHEME)
+                    else Intent(Intent.ACTION_VIEW, r.url)
+                    i.addCategory(Intent.CATEGORY_BROWSABLE)
+                    i.component = null
+                    i.selector = null
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    v.context.startActivity(i)
+                    note("App khuli: $sc")
+                } catch (_: Throwable) { note("Ye link khul nahi saka") }
+                return true
+            }
+
+            override fun onPageStarted(v: WebView, url: String?, favicon: Bitmap?) {
+                loading = true
+                progress = 5
+                onProgress?.invoke(5)
+                if (url != null) onUrl?.invoke(url)
+            }
+
+            override fun onPageFinished(v: WebView, url: String?) {
+                loading = false
+                progress = 100
+                onProgress?.invoke(100)
+                if (url != null) onUrl?.invoke(url)
+                val email = Store.s("email").trim()
+                if (email.isNotEmpty() && (url ?: "").contains("accounts.google.com")) {
+                    // Sirf email bharta hai. Password kabhi save ya type nahi hota.
+                    v.evaluateJavascript(
+                        "(function(e){var i=document.querySelector('input[type=email],input#identifierId');" +
+                            "if(i&&!i.value){i.focus();i.value=e;i.dispatchEvent(new Event('input',{bubbles:true}))}})(" +
+                            JSONObject.quote(email) + ")", null)
+                }
+            }
+
+            override fun onReceivedError(v: WebView, r: WebResourceRequest, e: android.webkit.WebResourceError) {
+                if (r.isForMainFrame) note("Page load nahi hua")
+            }
+        }
+        w.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(v: WebView, p: Int) { progress = p; onProgress?.invoke(p) }
+            override fun onPermissionRequest(request: android.webkit.PermissionRequest) { request.deny() }
+            override fun onGeolocationPermissionsShowPrompt(origin: String, cb: android.webkit.GeolocationPermissions.Callback) {
+                cb.invoke(origin, false, false)
+            }
+        }
+        w.setDownloadListener { url, ua, cd, mime, _ ->
+            try {
+                val name = URLUtil.guessFileName(url, cd, mime)
+                val req = DownloadManager.Request(Uri.parse(url))
+                if (!mime.isNullOrBlank()) req.setMimeType(mime)
+                req.addRequestHeader("User-Agent", ua)
+                CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("cookie", it) }
+                req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                (w.context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+                note("Download: $name")
+            } catch (_: Throwable) { note("Download nahi ho saka") }
+        }
+        web = w
+        w.loadUrl(HOME)
+        return w
+    }
+
+    /** Activity band hone par WebView ko activity se alag kar do (leak nahi). */
+    fun release(app: Context) {
+        val w = web ?: return
+        (w.parent as? ViewGroup)?.removeView(w)
+        (w.context as? MutableContextWrapper)?.baseContext = app
+    }
+
+    // ------------------------------------------------------------------ helpers
+    fun normalize(raw: String): String {
+        val t = raw.trim()
+        if (t.isEmpty()) return HOME
+        val m = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*)://.*").find(t)
+        if (m != null) {
+            val sc = m.groupValues[1].lowercase()
+            if (sc == "http" || sc == "https") return t
+            return "https://www.google.com/search?q=" + Uri.encode(t)
+        }
+        val looksUrl = !t.contains(" ") && t.contains(".") && !t.startsWith(".") && !t.endsWith(".")
+        return if (looksUrl) "https://$t" else "https://www.google.com/search?q=" + Uri.encode(t)
+    }
+
+    private fun host(u: String): String = try { Uri.parse(u).host ?: u } catch (_: Throwable) { u }
+
+    fun userLoad(raw: String) {
+        val u = normalize(raw)
+        note("Khol raha: " + host(u))
+        main.post { loading = true; web?.loadUrl(u) }
+    }
+
+    private fun js(script: String, timeoutMs: Long = 6000): String {
+        val w = web ?: return ""
+        val latch = CountDownLatch(1)
+        val out = arrayOf("")
+        main.post {
+            try {
+                w.evaluateJavascript(script) { r -> out[0] = r ?: ""; latch.countDown() }
+            } catch (e: Throwable) { out[0] = "\"error: ${e.message}\""; latch.countDown() }
+        }
+        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        val r = out[0]
+        if (r.isEmpty() || r == "null") return ""
+        return try { JSONTokener(r).nextValue().toString() } catch (_: Throwable) { r }
+    }
+
+    private fun waitLoad(ms: Long) {
+        val end = System.currentTimeMillis() + ms
+        Thread.sleep(300)
+        while (loading && System.currentTimeMillis() < end) Thread.sleep(150)
+        loading = false
+        Thread.sleep(350)
+    }
+
+    private fun loadAndWait(u: String) {
+        loading = true
+        main.post { web?.loadUrl(u) }
+        waitLoad(11000)
+    }
+
+    private fun pageInfo(): Pair<String, String> {
+        val w = web ?: return "" to ""
+        val latch = CountDownLatch(1)
+        val out = arrayOf("", "")
+        main.post { out[0] = w.title ?: ""; out[1] = w.url ?: ""; latch.countDown() }
+        latch.await(2, TimeUnit.SECONDS)
+        return out[0] to out[1]
+    }
+
+    private fun readText(max: Int): String {
+        val t = js("(function(){try{var b=document.body?document.body.innerText:'';" +
+            "return b.replace(/\\n{3,}/g,'\\n\\n').slice(0,$max)}catch(e){return 'error '+e}})()")
+        return t.trim()
+    }
+
+    private fun ensureVisible(): String? {
+        if (web == null && Brain.ui == null) return "ULTRON ki screen band hai. App kholo, phir browser chalega."
+        if (web?.parent != null) return null
+        Brain.ui?.showBrowser()
+        repeat(25) { if (web?.parent != null) return null; Thread.sleep(100) }
+        return if (web != null) null else "Browser abhi tayyar nahi. ULTRON ki home screen kholo."
+    }
+
+    // ------------------------------------------------------------------ tools (worker thread)
+    fun exec(name: String, a: JSONObject): String {
+        return try {
+            ensureVisible()?.let { return it }
+            when (name) {
+                "browser_open" -> open(a.optString("url"))
+                "browser_search" -> search(a.optString("query"), a.optString("site"))
+                "browser_read" -> read()
+                "browser_links" -> links()
+                "browser_click" -> click(a.optString("text"), a.optInt("index", 0))
+                "browser_type" -> type(a.optString("text"), a.optBoolean("submit", false))
+                "browser_scroll" -> scroll(a.optString("direction", "down"))
+                "browser_nav" -> nav(a.optString("action", "back"))
+                else -> "unknown browser tool"
+            }
+        } catch (e: Throwable) { "browser error: ${e.message ?: e.javaClass.simpleName}" }
+    }
+
+    private fun open(raw: String): String {
+        val u = normalize(raw)
+        note("Khol raha: " + host(u))
+        loadAndWait(u)
+        val (t, url) = pageInfo()
+        note("Khul gaya: " + host(url))
+        return "Browser panel mein khul gaya: $t ($url). Jawab dene ke liye browser_read se page ka text padho."
+    }
+
+    private fun search(query: String, site: String): String {
+        if (query.isBlank()) return "query khali hai"
+        val q = Uri.encode(query.trim())
+        val u = when (site.trim().lowercase()) {
+            "youtube", "yt" -> "https://m.youtube.com/results?search_query=$q"
+            "images", "image" -> "https://www.google.com/search?tbm=isch&q=$q"
+            "maps", "map" -> "https://www.google.com/maps/search/$q"
+            "news" -> "https://www.google.com/search?tbm=nws&q=$q"
+            "wikipedia", "wiki" -> "https://en.wikipedia.org/w/index.php?search=$q"
+            else -> "https://www.google.com/search?q=$q"
+        }
+        note("Search: " + query.take(34))
+        loadAndWait(u)
+        val text = readText(1800)
+        note("Natije mil gaye")
+        return "Browser panel mein search ho gaya: '$query'.\nPage ka text:\n" +
+            text.ifBlank { "(abhi khali, thora wait karke browser_read karo)" }
+    }
+
+    private fun read(): String {
+        note("Page padh raha hoon")
+        val (t, u) = pageInfo()
+        val text = readText(3500)
+        return "Page: $t ($u)\n" + text.ifBlank { "(page khali ya abhi load ho raha hai; wait karke dobara padho)" }
+    }
+
+    private fun links(): String {
+        note("Links dekh raha hoon")
+        val r = js("(function(){var els=document.querySelectorAll('a[href],button,[role=button],input[type=submit]');" +
+            "window.__ul=[];var out=[];for(var i=0;i<els.length&&out.length<40;i++){var e=els[i];" +
+            "var r=e.getBoundingClientRect();if(r.width<2||r.height<2||r.bottom<0)continue;" +
+            "var t=((e.innerText||e.value||e.getAttribute('aria-label')||'')+'').trim().replace(/\\s+/g,' ').slice(0,60);" +
+            "if(!t)continue;window.__ul.push(e);out.push('#'+window.__ul.length+' '+t+(e.href?' -> '+e.href.slice(0,70):''))}" +
+            "return out.join('\\n')})()")
+        return r.ifBlank { "koi link ya button nahi mila" }
+    }
+
+    private fun click(text: String, index: Int): String {
+        val r = if (index > 0) {
+            js("(function(n){var e=(window.__ul||[])[n-1];if(!e)return 'NOT_FOUND';e.scrollIntoView({block:'center'});e.click();return 'CLICKED'})($index)")
+        } else {
+            js("(function(q){q=q.toLowerCase();var els=document.querySelectorAll('a,button,[role=button],[role=link],input[type=submit],input[type=button],summary,[onclick]');" +
+                "var best=null,bs=1e9;for(var i=0;i<els.length;i++){var e=els[i];var r=e.getBoundingClientRect();if(r.width<2||r.height<2)continue;" +
+                "var s=getComputedStyle(e);if(s.visibility==='hidden'||s.display==='none')continue;" +
+                "var t=((e.innerText||e.value||e.getAttribute('aria-label')||e.title||'')+'').trim().toLowerCase();if(!t)continue;" +
+                "var k=t.indexOf(q);if(k<0)continue;var sc=t.length-q.length+k*2;if(sc<bs){bs=sc;best=e}}" +
+                "if(!best)return 'NOT_FOUND';best.scrollIntoView({block:'center'});best.click();" +
+                "return 'CLICKED: '+((best.innerText||best.value||best.getAttribute('aria-label')||'')+'').trim().slice(0,60)})(" +
+                JSONObject.quote(text) + ")")
+        }
+        if (r.startsWith("NOT_FOUND") || r.isBlank()) return "NAHI hua: page par '${text.ifBlank { "#$index" }}' nahi mila. browser_links se list dekho ya scroll karo."
+        note("Click: " + text.take(30))
+        waitLoad(7000)
+        val (t, u) = pageInfo()
+        return "$r. Ab page: $t ($u)"
+    }
+
+    private fun type(text: String, submit: Boolean): String {
+        val r = js("(function(t,sub){var e=document.activeElement;" +
+            "var ok=function(x){return x&&(x.tagName==='INPUT'||x.tagName==='TEXTAREA'||x.isContentEditable)};" +
+            "if(!ok(e)){var c=document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]),textarea,[contenteditable=true]');" +
+            "e=null;for(var i=0;i<c.length;i++){var r=c[i].getBoundingClientRect();if(r.width>20&&r.height>10){e=c[i];break}}}" +
+            "if(!e)return 'NO_FIELD';if(e.type==='password')return 'PASSWORD_FIELD';e.focus();" +
+            "if(e.isContentEditable){e.textContent=t}else{var p=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;" +
+            "var d=Object.getOwnPropertyDescriptor(p,'value');if(d&&d.set)d.set.call(e,t);else e.value=t}" +
+            "e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));" +
+            "if(sub){var f=e.form;var o={key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true};" +
+            "e.dispatchEvent(new KeyboardEvent('keydown',o));e.dispatchEvent(new KeyboardEvent('keypress',o));e.dispatchEvent(new KeyboardEvent('keyup',o));" +
+            "if(f){if(f.requestSubmit)f.requestSubmit();else f.submit()}}return 'TYPED'})(" +
+            JSONObject.quote(text) + "," + submit + ")")
+        return when {
+            r.startsWith("NO_FIELD") || r.isBlank() -> "NAHI hua: input field nahi mila. Pehle browser_click se field kholo."
+            r.startsWith("PASSWORD_FIELD") -> "Password field mein ULTRON type nahi karta. User khud password daale."
+            else -> {
+                note("Type: " + text.take(30))
+                if (submit) { waitLoad(8000); "typed aur submit ho gaya. Natija dekhne ke liye browser_read karo." } else "typed"
+            }
+        }
+    }
+
+    private fun scroll(dir: String): String {
+        val sign = if (dir.equals("up", true)) "-" else ""
+        js("window.scrollBy(0,${sign}Math.round(window.innerHeight*0.8))")
+        note("Scroll $dir")
+        Thread.sleep(300)
+        return "scrolled $dir"
+    }
+
+    private fun nav(action: String): String {
+        when (action.lowercase()) {
+            "back" -> main.post { web?.let { if (it.canGoBack()) it.goBack() } }
+            "forward" -> main.post { web?.let { if (it.canGoForward()) it.goForward() } }
+            "reload", "refresh" -> main.post { loading = true; web?.reload() }
+            "home" -> { loadAndWait(HOME) }
+            else -> return "action: back, forward, reload ya home"
+        }
+        note("Browser: $action")
+        waitLoad(6000)
+        val (t, u) = pageInfo()
+        return "done. Page: $t ($u)"
+    }
+}
+
+/**
+ * Dashboard ke Web Browser panel par bichhne wali native layer: asli WebView, URL box, progress line
+ * aur artwork ke buttons par transparent touch-zones. Coordinates 1536x864 artwork ke hain.
+ */
+@SuppressLint("ViewConstructor")
+class BrowserOverlay(private val act: Context) : FrameLayout(act) {
+    private val dn = resources.displayMetrics.density
+    private fun dp(v: Float) = (v * dn).toInt()
+    private val web: WebView = WebAgent.ensure(act)
+    private val urlBox = EditText(act)
+    private val prog = View(act)
+    private val spots = LinkedHashMap<String, TextView>()
+    private val labels = HashMap<String, String>()
+    private var expanded = false
+    private val virtualZoom = 2.2f   // page ko bada viewport milta hai, phir chhota dikhta hai: scroll kam
+    private val progCb: (Int) -> Unit = { p -> post { setProgress(p) } }
+    private val urlCb: (String) -> Unit = { u -> post { if (!urlBox.hasFocus()) urlBox.setText(u) } }
+
+    private fun hot(id: String, label: String, click: () -> Unit) {
+        val t = TextView(act).apply {
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            isClickable = true
+            setOnClickListener { click() }
+        }
+        spots[id] = t
+        labels[id] = label
+        addView(t, LayoutParams(10, 10))
+    }
+
+    private fun pressBg(): StateListDrawable = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply { setColor(0x55FF1E2D); cornerRadius = dp(10f).toFloat() })
+        addState(intArrayOf(), ColorDrawable(0))
+    }
+
+    private fun solidBg(): GradientDrawable = GradientDrawable().apply {
+        setColor(0xFF2A060C.toInt()); cornerRadius = dp(9f).toFloat(); setStroke(dp(1f), 0xFFFF2438.toInt())
+    }
+
+    init {
+        clipChildren = false
+        (web.parent as? ViewGroup)?.removeView(web)
+        addView(web, LayoutParams(10, 10))
+        urlBox.apply {
+            setSingleLine()
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFF9A8A8C.toInt())
+            hint = "Search ya URL likhein"
+            textSize = 12.5f
+            setPadding(dp(4f), 0, dp(4f), 0)
+            gravity = Gravity.CENTER_VERTICAL
+            background = ColorDrawable(0xFF0B0406.toInt())
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setText(web.url ?: WebAgent.HOME)
+            setOnEditorActionListener { v, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) { go(); true } else false
+            }
+        }
+        addView(urlBox, LayoutParams(10, 10))
+        prog.setBackgroundColor(0xFFFF2438.toInt())
+        prog.pivotX = 0f
+        prog.scaleX = 0f
+        addView(prog, LayoutParams(10, 10))
+
+        hot("back", "Back") { if (web.canGoBack()) web.goBack() else WebAgent.note("Peeche koi page nahi") }
+        hot("fwd", "Next") { if (web.canGoForward()) web.goForward() else WebAgent.note("Aage koi page nahi") }
+        hot("reload", "Reload") { WebAgent.loading = true; web.reload(); WebAgent.note("Reload") }
+        hot("home", "Home") { WebAgent.userLoad(WebAgent.HOME) }
+        hot("star", "Saved") { bookmarks() }
+        hot("dl", "Files") { openDownloads() }
+        hot("full", "Full") { toggleFull() }
+        hot("go", "Go") { go() }
+        hot("sh_home", "Home") { WebAgent.userLoad(WebAgent.HOME) }
+        hot("sh_yt", "YouTube") { WebAgent.userLoad("https://m.youtube.com") }
+        hot("sh_gpt", "ChatGPT") { WebAgent.userLoad("https://chatgpt.com") }
+        hot("sh_plus", "+") { bookmarks() }
+        hot("w_min", "–") { if (expanded) toggleFull() }
+        hot("w_max", "▢") { toggleFull() }
+        hot("w_close", "Exit") { if (expanded) toggleFull() else WebAgent.userLoad(WebAgent.HOME) }
+    }
+
+    private fun go() {
+        val raw = urlBox.text.toString()
+        WebAgent.userLoad(raw)
+        urlBox.clearFocus()
+        try {
+            (act.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(urlBox.windowToken, 0)
+        } catch (_: Throwable) { }
+        web.requestFocus()
+    }
+
+    private fun toggleFull() {
+        expanded = !expanded
+        relayout()
+    }
+
+    private fun setProgress(p: Int) {
+        prog.scaleX = p.coerceIn(0, 100) / 100f
+        prog.alpha = if (p >= 100) 0f else 1f
+    }
+
+    private fun openDownloads() {
+        try { act.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: Throwable) { Toast.makeText(act, "Downloads khul nahi saka", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun readMarks(): JSONArray = try { JSONArray(Store.s("bookmarks", "[]")) } catch (_: Throwable) { JSONArray() }
+
+    private fun bookmarks() {
+        val arr = readMarks()
+        val titles = ArrayList<String>()
+        titles.add("★  Is page ko save karo")
+        for (i in 0 until arr.length()) titles.add(arr.optJSONObject(i)?.optString("t").orEmpty().ifBlank { arr.optJSONObject(i)?.optString("u").orEmpty() }.take(48))
+        AlertDialog.Builder(act).setTitle("ULTRON Browser - Saved pages")
+            .setItems(titles.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    val u = web.url ?: return@setItems
+                    val n = JSONArray()
+                    for (i in 0 until arr.length()) if (arr.optJSONObject(i)?.optString("u") != u) n.put(arr.get(i))
+                    n.put(JSONObject().put("t", web.title ?: u).put("u", u))
+                    Store.put("bookmarks", n.toString())
+                    Toast.makeText(act, "Page save ho gaya", Toast.LENGTH_SHORT).show()
+                } else {
+                    arr.optJSONObject(which - 1)?.optString("u")?.let { WebAgent.userLoad(it) }
+                }
+            }
+            .setNeutralButton("Saare hatao") { _, _ -> Store.put("bookmarks", "[]") }
+            .setNegativeButton("Band", null).show()
+    }
+
+    // ------------------------------------------------------------------ layout
+    private fun place(v: View, x: Int, y: Int, w: Int, h: Int) {
+        val lp = LayoutParams(w.coerceAtLeast(1), h.coerceAtLeast(1), Gravity.TOP or Gravity.START)
+        lp.leftMargin = x
+        lp.topMargin = y
+        v.layoutParams = lp
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        relayout()
+    }
+
+    private fun relayout() {
+        if (width <= 0 || height <= 0) return
+        val sx = width / 1536f
+        val sy = height / 864f
+        fun art(v: View, x1: Float, y1: Float, x2: Float, y2: Float) =
+            place(v, (x1 * sx).toInt(), (y1 * sy).toInt(), ((x2 - x1) * sx).toInt(), ((y2 - y1) * sy).toInt())
+
+        if (!expanded) {
+            setBackgroundColor(0)
+            isClickable = false
+            val pw = ((1506f - 988f) * sx).toInt()
+            val ph = ((742f - 354f) * sy).toInt()
+            place(web, (988f * sx).toInt(), (354f * sy).toInt(), (pw * virtualZoom).toInt(), (ph * virtualZoom).toInt())
+            web.pivotX = 0f; web.pivotY = 0f
+            web.scaleX = 1f / virtualZoom; web.scaleY = 1f / virtualZoom
+            art(urlBox, 1042f, 229f, 1424f, 267f)
+            art(prog, 988f, 352f, 1506f, 355.5f)
+            val r = mapOf(
+                "back" to floatArrayOf(987f, 289f, 1044f, 340f),
+                "fwd" to floatArrayOf(1059f, 289f, 1116f, 340f),
+                "reload" to floatArrayOf(1129f, 289f, 1186f, 340f),
+                "home" to floatArrayOf(1198f, 289f, 1255f, 340f),
+                "star" to floatArrayOf(1269f, 289f, 1327f, 340f),
+                "dl" to floatArrayOf(1340f, 289f, 1397f, 340f),
+                "full" to floatArrayOf(1410f, 289f, 1466f, 340f),
+                "go" to floatArrayOf(1430f, 224f, 1510f, 272f),
+                "sh_home" to floatArrayOf(987f, 750f, 1128f, 822f),
+                "sh_yt" to floatArrayOf(1137f, 750f, 1292f, 822f),
+                "sh_gpt" to floatArrayOf(1300f, 750f, 1456f, 822f),
+                "sh_plus" to floatArrayOf(1462f, 750f, 1534f, 822f),
+                "w_min" to floatArrayOf(1388f, 166f, 1424f, 202f),
+                "w_max" to floatArrayOf(1430f, 166f, 1466f, 202f),
+                "w_close" to floatArrayOf(1472f, 166f, 1508f, 202f)
+            )
+            for ((id, v) in spots) {
+                val b = r[id] ?: continue
+                art(v, b[0], b[1], b[2], b[3])
+                v.visibility = View.VISIBLE
+                v.text = ""
+                v.background = pressBg()
+            }
+        } else {
+            setBackgroundColor(0xFF050000.toInt())
+            isClickable = true
+            val tb = dp(46f)
+            val m = dp(4f)
+            val bw = dp(48f)
+            place(web, 0, tb + m, width, height - tb - m)
+            web.scaleX = 1f; web.scaleY = 1f
+            place(prog, 0, tb, width, dp(2.5f))
+            val left = listOf("back", "fwd", "reload", "home")
+            var x = m
+            for (id in left) { place(spots[id]!!, x, m, bw, tb - m * 2); x += bw + m }
+            val right = listOf("w_close", "dl", "star", "go")
+            var rx = width - m
+            for (id in right) { rx -= bw; place(spots[id]!!, rx, m, bw, tb - m * 2); rx -= m }
+            place(urlBox, x + m, m, (rx - x - m).coerceAtLeast(dp(80f)), tb - m * 2)
+            for ((id, v) in spots) {
+                val visible = id in left || id in right
+                v.visibility = if (visible) View.VISIBLE else View.GONE
+                if (visible) { v.text = if (id == "w_close") "Exit" else labels[id]; v.background = solidBg() }
+            }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        WebAgent.onProgress = progCb
+        WebAgent.onUrl = urlCb
+        web.url?.let { if (!urlBox.hasFocus()) urlBox.setText(it) }
+        setProgress(WebAgent.progress)
+        post { relayout() }
+    }
+
+    override fun onDetachedFromWindow() {
+        if (WebAgent.onProgress === progCb) WebAgent.onProgress = null
+        if (WebAgent.onUrl === urlCb) WebAgent.onUrl = null
+        super.onDetachedFromWindow()
+    }
+}
