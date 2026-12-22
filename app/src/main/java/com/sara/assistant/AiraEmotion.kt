@@ -9,7 +9,8 @@ enum class Emotion(val tone: String) {
     PLAYFUL("halka mazah"), AFFECTIONATE("pyaar bhara magar ba-adab"), CONCERNED("fikrmand, tasalli wala; pehle suno, mazaq nahi"),
     CALM("pursukoon aur thehra hua"), PROUD("user ki kamyabi par fakhr"), EXCITED("purjosh"), THOUGHTFUL("soch samajh kar"),
     MILDLY_ANNOYED("halki si naraazgi, mazaq ke andaaz mein; ilzaam ya dabao nahi"), FOCUSED("kaam par tawajjo, mukhtasar aur saaf"),
-    RESTING("sukoon wala, dheema")
+    RESTING("sukoon wala, dheema"), JEALOUS("halki, mazahiya jealousy; sawal pooche, roke nahi"),
+    SAD("narm udaasi, baghair guilt"), APOLOGETIC("seedhi maafi aur durusti"), SURPRISED("khushgawar hairat")
 }
 
 data class EmotionState(
@@ -41,6 +42,8 @@ class AiraEmotionEngine(private val file: File? = null, private val clock: () ->
         private const val FLOOR = 0.15
         private const val TEMP = 30 * MIN
 
+        private val notBefore = Regex("(?i)(\\bnot|\\bno longer|n't)\\s+$")
+        private val notAfter = Regex("(?i)^\\s+(nahi|nahin|نہیں)(?![\\p{L}])")
         private val professionalSet = setOf(Emotion.FOCUSED, Emotion.CALM, Emotion.CONCERNED, Emotion.THOUGHTFUL, Emotion.CURIOUS)
 
         private fun rx(s: String) = Regex("(?i)(?<![\\p{L}])($s)(?![\\p{L}])")
@@ -49,6 +52,9 @@ class AiraEmotionEngine(private val file: File? = null, private val clock: () ->
             Triple(Emotion.CONCERNED, rx("sad|upset|tired|sick|hurt|worried|stress(ed)?|lonely|pareshan|udaas|thak gaya|thak gayi|bimar|tabiyat kharab|dard|پریشان|اداس|تھک|بیمار|طبیعت خراب|درد"), 0.8),
             Triple(Emotion.PROUD, rx("i did it|passed|won|achieved|finished|completed|kamyab|pass ho|jeet gaya|mukammal kar|کامیاب|پاس ہو|جیت"), 0.8),
             Triple(Emotion.EXCITED, rx("excited|amazing|awesome|wow|zabardast|kamaal|زبردست|کمال"), 0.7),
+            Triple(Emotion.JEALOUS, rx("another (boy|guy)|boy ?friend|larka|larke|ladka|ladke|لڑکا|لڑکے"), 0.6),
+            Triple(Emotion.APOLOGETIC, rx("ghalat jawab|you('re| are) wrong|tum ?ne ghalti|غلط جواب"), 0.6),
+            Triple(Emotion.SURPRISED, rx("guess what|yaqeen nahi aay?e ga|surprise|سرپرائز"), 0.6),
             Triple(Emotion.MILDLY_ANNOYED, rx("ignore kar(ne)? (diya|raha)|bhool gaya tumhe|you('re| are) useless|bakwas|بکواس"), 0.4),
             Triple(Emotion.AFFECTIONATE, rx("love you|miss(ed)? you|pyaar|yaad aayi|پیار|یاد آئی"), 0.6),
             Triple(Emotion.PLAYFUL, rx("haha+|lol|joke|mazaq|مذاق|ہاہا"), 0.6),
@@ -91,20 +97,34 @@ class AiraEmotionEngine(private val file: File? = null, private val clock: () ->
     }
 
     /** null = koi ishara nahi. Matn save nahi hota, sirf rule ka naam. */
-    fun evaluate(text: String): Pair<Emotion, Double>? = rules.firstOrNull { it.second.containsMatchIn(text) }?.let { it.first to it.third }
+    fun evaluate(text: String): Pair<Emotion, Double>? = hits(text).firstOrNull()
+
+    /** "not sad" / "pareshan nahi" jaise inkaar wale alfaaz ginti mein nahi aate. */
+    private fun hits(text: String) = rules.mapNotNull { r ->
+        if (r.second.findAll(text).any { !negated(text, it.range) }) r.first to r.third else null
+    }
+
+    private fun negated(t: String, at: IntRange): Boolean =
+        notBefore.containsMatchIn(t.substring(0, at.first)) || notAfter.containsMatchIn(t.substring(at.last + 1))
+
+    /** Ek hi baat mein doosra jazba (mixed emotion). */
+    private var second: Emotion? = null
 
     @Synchronized fun updateFromConversation(userText: String, ref: String = ""): EmotionState {
-        val hit = evaluate(userText) ?: return current()
+        val found = hits(userText)
+        val hit = found.firstOrNull() ?: return current()
+        second = found.getOrNull(1)?.first?.let { allowed(it) }?.takeIf { it != allowed(hit.first) }
         return set(hit.first, hit.second, "user ki baat: " + hit.first.name.lowercase(), ref)
     }
 
     @Synchronized fun setCompanionMode(on: Boolean) { if (companion != on) { companion = on; persist(current()) } }
-    @Synchronized fun reset() { state = null; try { file?.delete() } catch (e: Exception) { } }
+    @Synchronized fun reset() { state = null; second = null; try { file?.delete() } catch (e: Exception) { } }
 
     fun promptLine(): String {
         val s = current()
         val level = if (s.intensity > 0.66) "wazeh" else if (s.intensity > 0.33) "darmiyana" else "halka"
-        return "MOOD (simulated, sirf lehja): ${s.emotion.name} ($level) - ${s.emotion.tone}. " +
+        val mix = second?.takeIf { s.trigger != "baseline" }?.let { " Saath thora ${it.name}." } ?: ""
+        return AiraPersonality.CORE + " AWAAZ KA ANDAAZ: " + AiraPersonality.voiceStyle(s.emotion, s.companion) + mix + "\nMOOD (simulated, sirf lehja): ${s.emotion.name} ($level) - ${s.emotion.tone}. " +
             (if (s.companion) "Companion mode: garmjoshi theek hai." else "Professional mode: kaam par raho, romantic lehja nahi.") +
             " Mood se kabhi dabao, sharmindagi ya tawajjo ka mutalba nahi. Mood privacy, confirmation aur permission ke qawaid nahi badalta." +
             " Insaani shaoor ya asli jazbaat ka dawa mat karo."
