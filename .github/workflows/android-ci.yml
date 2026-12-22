@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -57,6 +57,23 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: gradle :app:lintDebug --stacktrace
+
+      - name: Lint issues in summary
+        if: ${{ !cancelled() }}
+        run: |
+          F=app/build/reports/lint-results-debug.txt
+          {
+            echo ""
+            echo "### Lint issues"
+            if [ -f "$F" ]; then
+              echo '```'
+              grep -E ': (Error|Warning):' "$F" | cut -c1-240 | head -60 || true
+              tail -n 2 "$F"
+              echo '```'
+            else
+              echo "No lint report was produced."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload test reports
         if: ${{ !cancelled() }}

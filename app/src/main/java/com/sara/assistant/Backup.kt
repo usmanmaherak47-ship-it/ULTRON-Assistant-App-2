@@ -88,6 +88,7 @@ object Backup {
     fun restore(ctx: Context, f: File): String = try { restoreText(ctx, f.readText()) } catch (e: Throwable) { "Restore nahi hua: ${e.message}" }
 
     fun restoreFromDownloads(ctx: Context): String {
+        if (Build.VERSION.SDK_INT < 29) return "Downloads se restore ke liye Android 10+ chahiye"
         return try {
             val col = MediaStore.Downloads.EXTERNAL_CONTENT_URI
             val c = ctx.contentResolver.query(col, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DISPLAY_NAME}=?", arrayOf(NAME), "${MediaStore.MediaColumns.DATE_ADDED} DESC")
