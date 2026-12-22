@@ -24,20 +24,21 @@ object Actions {
 
     /** Worker thread par chalta hai. done() result Gemini ko bhejta hai (ek hi baar). */
     fun run(ctx: Context, name: String, a: JSONObject, done0: (String) -> Unit) {
-        val done: (String) -> Unit = { r -> ActivityLog.result(name, r); done0(r) }
+        val privateTool = name in MemoryTools.NAMES   // yaad ka mawaad log mein nahi jata
+        val done: (String) -> Unit = { r -> if (!privateTool) ActivityLog.result(name, r); done0(r) }
         try {
             val svc = SaraAccessibilityService.inst
             Privacy.guard(name)?.let { done(it); return }
             Privacy.record(name, a)
             CrashLog.crumb("tool $name")
-            ActivityLog.tool(name, a)
+            ActivityLog.tool(name, if (privateTool) JSONObject() else a)
             if (name in journaled) Memory.journal("kaam", name + " " + a.toString().take(160))
             when (name) {
                 "copy_text" -> {
                     (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("sara", a.optString("text")))
                     done("clipboard mein copy ho gaya")
                 }
-                "recall" -> done(Memory.search(a.optString("query")))
+                in MemoryTools.NAMES -> done(AiraMemory.tool(name, a))
                 "note_to_self" -> done(Mind.note(a.optString("kind", "idea"), a.optString("text")))
                 "my_notes" -> done(Mind.search(a.optString("query")))
                 "my_projects" -> done(Mind.projectsText())
@@ -45,7 +46,6 @@ object Actions {
                 "mission_step_done" -> done(Mind.missionDone(a.optString("note")))
                 "mission_status" -> done(Mind.missionStatus())
                 "mission_cancel" -> done(Mind.missionCancel())
-                "forget" -> { val n = Store.forgetFact(a.optString("text")); done(if (n > 0) "$n yaad hata di" else "aisi koi yaad nahi mili") }
                 "unlock_phone" -> done("Android lock-screen automation is disabled. Unlock the phone manually with Android security.")
                 "create_website" -> done(createWebsite(ctx, a.optString("name"), a.optString("html")))
                 "build_project" -> done(Coder.start(ctx, a.optString("goal"), a.optString("name"), a.optString("stack", "static"), "build"))
@@ -80,7 +80,6 @@ object Actions {
                 "open_url" -> if (a.optBoolean("external", false)) { val r = openUrl(ctx, a.optString("url")); settle(); done(r) } else done(WebAgent.exec("browser_open", a))
                 "web_search" -> if (a.optBoolean("external", false)) { val r = openUrl(ctx, "https://www.google.com/search?q=" + Uri.encode(a.optString("query"))); settle(); done(r) } else done(WebAgent.exec("browser_search", a))
                 "browser_open", "browser_search", "browser_read", "browser_links", "browser_click", "browser_type", "browser_scroll", "browser_nav", "browser_history", "browser_screenshot" -> done(WebAgent.exec(name, a))
-                "remember" -> { if (Store.b("memory", true)) { Store.addFact(a.optString("fact")); done("saved") } else done("memory off hai") }
                 "read_screen" -> done(svc?.readScreen() ?: NOSVC)
                 "analyze_screen" -> if (svc == null) done(NOSVC) else svc.screenshot(done)
                 "type_text" -> done(if (svc == null) NOSVC else typeIt(svc, a.optString("text"), a.optBoolean("replace", false), a.optBoolean("submit", false)))

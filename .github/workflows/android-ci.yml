@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/aira-qa-foundation-01]
   push:
     branches: [main]
   workflow_dispatch:

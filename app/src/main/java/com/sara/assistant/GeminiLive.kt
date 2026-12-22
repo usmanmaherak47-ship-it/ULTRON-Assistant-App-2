@@ -45,8 +45,12 @@ class GeminiLive(private val key: String, private val model: String, private val
 
     private fun decls(): JSONArray {
         val a = JSONArray()
-        a.put(fn("remember", "Save a lasting fact about the user (name, likes, family, work)", "fact:STRING"))
-        a.put(fn("forget", "Delete saved facts that contain this text (use when a saved fact is wrong or the user asks to forget it)", "text:STRING"))
+        a.put(fn("remember", "Save one lasting memory about the user. category: USER_PROFILE, USER_PREFERENCES, PERSONAL_FACTS, IMPORTANT_EVENTS, RELATIONSHIP_CONTEXT, PROJECT_CONTEXT, GOALS_AND_PLANS, COMMITMENTS, IMPORTANT_DATES, COMMUNICATION_STYLE or TEMPORARY_CONTEXT. source='suggested' when the user did not ask you to remember. Never passwords, keys or OTPs. Only say it is saved if the result says saved", "fact:STRING", "category:STRING?", "importance:INTEGER?", "tags:STRING?", "expires_in_days:NUMBER?", "source:STRING?", "project:STRING?"))
+        a.put(fn("forget", "Ask to delete ONE saved memory (by id, or by text that matches exactly one). The user must confirm in the app before it is deleted", "text:STRING", "id:STRING?"))
+        a.put(fn("memory_search", "Search saved memories; returns ids", "query:STRING", "category:STRING?", "project:STRING?", "limit:INTEGER?"))
+        a.put(fn("memory_list", "List saved memories page by page", "category:STRING?", "project:STRING?", "page:INTEGER?", "limit:INTEGER?"))
+        a.put(fn("memory_update", "Correct a saved memory by id (changing its content needs the user's confirmation in the app)", "id:STRING", "content:STRING?", "category:STRING?", "importance:INTEGER?", "tags:STRING?", "project:STRING?"))
+        a.put(fn("memory_pin", "Pin or unpin a saved memory by id", "id:STRING", "pinned:BOOLEAN"))
         a.put(fn("note_to_self", "Write a note in your own diary: a lesson, decision, idea or user preference (kind: lesson/decision/idea/user)", "text:STRING", "kind:STRING?"))
         a.put(fn("my_notes", "Read your own diary notes, optional text filter", "query:STRING?"))
         a.put(fn("my_projects", "List the websites/apps/projects you built before with short summaries"))
@@ -54,7 +58,7 @@ class GeminiLive(private val key: String, private val model: String, private val
         a.put(fn("mission_step_done", "Mark the current mission step done and get the next step", "note:STRING?"))
         a.put(fn("mission_status", "Show the active mission and its steps"))
         a.put(fn("mission_cancel", "Cancel the active mission"))
-        a.put(fn("recall", "Search ULTRON's saved memory (all past chats, facts, tasks and actions with dates). Use whenever the user asks 'when did I say...', 'what did we do...', 'do you remember...'", "query:STRING"))
+        a.put(fn("recall", "Search saved memory, past chats, tasks and diary with dates. Use whenever the user asks 'when did I say...', 'what did we decide...', 'do you remember...', or wants to continue an earlier topic. If nothing is found, say you have no stored information", "query:STRING", "category:STRING?", "project:STRING?", "limit:INTEGER?"))
         if (!phone) return a
         a.put(fn("run_task", "Start a long autonomous TASK on the phone (e.g. create a YouTube channel with logo and banner, upload a video to TikTok with hashtags, edit a video in CapCut). ULTRON's task agent does all steps in the background by itself. Describe the full goal in detail", "goal:STRING"))
         a.put(fn("task_status", "Get progress of the running task"))

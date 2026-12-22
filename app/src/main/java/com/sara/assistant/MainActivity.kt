@@ -70,6 +70,7 @@ class MainActivity : Activity(), Brain.UI {
             .build()
     }
     private var cur = "home"
+    private val memScreen by lazy { MemoryScreen(this) { render(false) } }
     private val stack = ArrayList<String>()
     private var chatBox: LinearLayout? = null
     private var chatScroll: ScrollView? = null
@@ -201,8 +202,11 @@ class MainActivity : Activity(), Brain.UI {
     }
 
     private fun confirm(msg: String, ok: () -> Unit) {
-        AlertDialog.Builder(this).setMessage(msg).setPositiveButton("Haan") { _, _ -> ok() }
-            .setNegativeButton("Nahi", null).show()
+        val dialog = AlertDialog.Builder(this).setMessage(msg).setPositiveButton("Haan") { _, _ -> ok() }
+            .setNegativeButton("Nahi", null).create()
+        dialog.setOnDismissListener { AiraMemory.openDialogs = maxOf(0, AiraMemory.openDialogs - 1) }
+        AiraMemory.openDialogs++
+        dialog.show()
     }
 
     private fun hasMic() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -244,7 +248,7 @@ class MainActivity : Activity(), Brain.UI {
         "privacy" -> "Privacy & Security"
         "perms" -> "Permissions"
         "about" -> "About"
-        "facts" -> "Saved Preferences"
+        "facts", "aira_mem" -> "AIRA Memory"
         "personal" -> "Personalization"
         "tasks" -> "Auto Tasks"
         "set_ai" -> "AI & Accounts"
@@ -319,6 +323,22 @@ class MainActivity : Activity(), Brain.UI {
         Thread { try { Backup.autoIfDue(applicationContext) } catch (_: Throwable) { } }.start()
     }
 
+    override fun onStart() {
+        super.onStart()
+        try {
+            val manager = AiraMemory.manager()
+            manager.onCreated = { r -> hd.post { if (!isFinishing) memScreen.showUndo(r) } }
+            manager.onPending = { p -> hd.post { if (!isFinishing) memScreen.askPending(p) } }
+            if (manager.pending().isNotEmpty()) toast("Memory: ${manager.pending().size} cheezein confirmation ka intezar kar rahi hain")
+        } catch (t: Throwable) { CrashLog.crumb("memory init: ${t.javaClass.simpleName}") }
+    }
+
+    override fun onStop() {
+        Brain.summarizeNow()
+        try { AiraMemory.manager().onCreated = null; AiraMemory.manager().onPending = null } catch (_: Throwable) { }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -384,6 +404,7 @@ class MainActivity : Activity(), Brain.UI {
     }
     override fun onDestroy() {
         if (Brain.ui === this) Brain.ui = null
+        AiraMemory.openDialogs = 0
         ActivityLog.listener = null
         try { WebAgent.release(applicationContext) } catch (_: Throwable) { }
         super.onDestroy()
@@ -671,7 +692,7 @@ class MainActivity : Activity(), Brain.UI {
         "privacy" -> privacy()
         "perms" -> perms()
         "about" -> about()
-        "facts" -> facts()
+        "facts", "aira_mem" -> memScreen.view()
         "personal" -> personal()
         "avatar" -> avatarScreen()
         "characters" -> charactersScreen()
@@ -1324,6 +1345,7 @@ class MainActivity : Activity(), Brain.UI {
 
         val mission = Mind.activeMission()
         return rowsView(listOf(
+            Row("brain", "AIRA Memory Manager", "Dekho, jodo, badlo, pin aur delete karo", act = { go("aira_mem") }),
             Row("star", "Lambi yaaddasht (Facts)", "${Store.facts().size} yaadein jo ULTRON hamesha yaad rakhti hai", act = { go("facts") }),
             Row("brain", "ULTRON ki apni yaaddasht", "${Mind.notes().size} diary notes: sabaq, faislay, khayal", act = { go("mind") }),
             Row("sparkle", "Projects ki yaaddasht", "${Mind.projects().size} banaye huay projects", act = { go("projmem") }),
@@ -1337,7 +1359,7 @@ class MainActivity : Activity(), Brain.UI {
             Row("clock", "Backup se wapas lao", "${Backup.internalFiles(this).size} backup maujood", act = { restoreDialog() }),
             Row("clock", "Auto backup (har 12 ghante)", "Chupke se naya backup", sw = Store.b("autobackup", true), onSw = { Store.put("autobackup", it) }),
             Row("trash", "Clear Memory", "Yaadein, chats, meri diary, projects mitao (backups bache rahenge)", danger = true, act = {
-                confirm("Saari yaaddasht, chats, diary aur projects ki yaaddasht mit jayengi. Backup files bachi rahengi. Pakka?") { Store.clearMemory(); render() }
+                confirm("Saari yaaddasht, chats, diary aur projects ki yaaddasht mit jayengi. Backup files bachi rahengi. Pakka?") { Store.clearMemory(); Brain.msgs.clear(); render() }
             })), head, rowsPerPage = 4)
     }
 
@@ -1381,13 +1403,6 @@ class MainActivity : Activity(), Brain.UI {
             Row("sparkle", o.optString("name"), "${o.optString("kind")} | ${fmt.format(java.util.Date(o.optLong("ts")))} | ${o.optString("summary").take(60)}",
                 act = { AlertDialog.Builder(this).setTitle(o.optString("name")).setMessage(o.optString("summary")).setPositiveButton("Theek hai", null).show() })
         }
-        return rowsView(rows)
-    }
-
-    private fun facts(): View {
-        val rows = ArrayList<Row>()
-        rows.add(Row("plus", "Nayi baat jodo", "Khud yaad karwao", act = { ask("Kya yaad rakhun?", "") { if (it.isNotEmpty()) { Store.addFact(it); render() } } }))
-        Store.facts().forEachIndexed { i, f -> rows.add(Row("star", f, "Delete ke liye tap karo", act = { confirm("Ye hata dun?\n\n$f") { Store.delFact(i); render() } })) }
         return rowsView(rows)
     }
 

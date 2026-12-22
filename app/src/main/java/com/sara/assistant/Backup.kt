@@ -103,19 +103,39 @@ object Backup {
     @Synchronized private fun restoreText(ctx: Context, text: String): String {
         val j = JSONObject(text)
         if (j.optString("app") != "ULTRON") return "ye ULTRON ka backup nahi hai"
-        saveInternal(ctx) // restore se pehle safety backup
         val files = j.optJSONObject("files") ?: return "backup mein files nahi"
+        val memory = AiraMemory.manager()   // restore se pehle migration mukammal
+        if (saveInternal(ctx).isEmpty()) return "Safety backup nahi ban saka, restore roka gaya" // restore se pehle safety backup
+        var memoryNote = ""
         var n = 0
         val it = files.keys()
         while (it.hasNext()) {
             val name = it.next()
             if (name.contains("..") || name.startsWith("/")) continue
+            // yaadein overwrite nahi hoti, validate ho kar merge hoti hain
+            if (name == MemoryStore.FILE) {
+                memoryNote = when (val r = memory.importBackup(files.optString(name))) {
+                    is MemoryResult.Ok -> "Yaadein: ${r.value} wapas aayin."
+                    is MemoryResult.Error -> "Yaadein restore NAHI huin: ${r.message}"
+                    else -> ""
+                }
+                continue
+            }
+            if (name.startsWith("aira_")) continue
+            if (name == "memory.json" && memory.ready()) {
+                if (!files.has(MemoryStore.FILE)) memoryNote = try {
+                    val a = org.json.JSONArray(files.getString(name))
+                    val r = memory.importLegacyFacts((0 until a.length()).map { a.optString(it) })
+                    if (r is MemoryResult.Ok) "Purani yaadein: ${r.value} judi." else "Purani yaadein restore NAHI huin."
+                } catch (e: Exception) { "Purani yaadein kharab thin, restore NAHI huin." }
+                continue
+            }
             val dest = if (name.startsWith("sites/")) File(File(ctx.filesDir, "sites"), name.removePrefix("sites/")) else if (!name.contains("/")) File(ctx.filesDir, name) else continue
             try { dest.parentFile?.mkdirs(); dest.writeText(files.getString(name)); n++ } catch (_: Throwable) { }
         }
         val prefs = j.optJSONObject("prefs")
         if (prefs != null) { val pk = prefs.keys(); while (pk.hasNext()) { val k = pk.next(); if (!secret(k)) when (val v = prefs.get(k)) { is String, is Int, is Boolean -> Store.put(k, v) } } }
         ActivityLog.info("restore mukammal: $n files")
-        return "Restore ho gaya: $n files. Settings/API keys wahi rahin jo ab hain."
+        return "Restore ho gaya: $n files. $memoryNote Settings/API keys wahi rahin jo ab hain."
     }
 }
