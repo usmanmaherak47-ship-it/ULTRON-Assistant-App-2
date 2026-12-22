@@ -1,0 +1,123 @@
+name: Android CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0"
+
+      # build.sh (Termux) appends a Termux-only aapt2 path to gradle.properties.
+      # It is removed here on the CI runner only; nothing is committed.
+      - name: Remove Termux-only Gradle override (runner only)
+        run: sed -i '/android.aapt2FromMavenOverride/d' gradle.properties
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Unit tests (testDebugUnitTest)
+        id: unit
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Build debug APK (assembleDebug)
+        id: apk
+        if: ${{ !cancelled() }}
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Lint (lintDebug, non-blocking)
+        id: lint
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: gradle :app:lintDebug --stacktrace
+
+      - name: Lint issues in summary
+        if: ${{ !cancelled() }}
+        run: |
+          F=app/build/reports/lint-results-debug.txt
+          {
+            echo ""
+            echo "### Lint issues"
+            if [ -f "$F" ]; then
+              echo '```'
+              grep -E ': (Error|Warning):' "$F" | cut -c1-240 | head -60 || true
+              tail -n 2 "$F"
+              echo '```'
+            else
+              echo "No lint report was produced."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports-${{ github.run_number }}
+          path: |
+            app/build/reports/tests/testDebugUnitTest
+            app/build/test-results/testDebugUnitTest
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload lint report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report-${{ github.run_number }}
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload debug APK
+        if: ${{ steps.apk.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ULTRON-debug-apk-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Result summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## ULTRON CI result"
+            echo ""
+            echo "| Step | Result |"
+            echo "|---|---|"
+            echo "| Unit tests | ${{ steps.unit.outcome }} |"
+            echo "| Debug APK | ${{ steps.apk.outcome }} |"
+            echo "| Lint (non-blocking) | ${{ steps.lint.outcome }} |"
+            echo ""
+            echo "A failed unit test or failed APK build fails this job. Lint is reported but does not block."
+            echo "The CI debug APK uses the runner's own debug key, so it will not install over an APK built in Termux (different signature)."
+          } >> "$GITHUB_STEP_SUMMARY"
