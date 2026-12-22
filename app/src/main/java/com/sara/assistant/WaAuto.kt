@@ -111,7 +111,7 @@ object WaAuto {
 
     private fun system(group: Boolean): String {
         val me = Store.s("user").ifEmpty { "user" }
-        val facts = if (Store.b("memory", true)) Store.facts().takeLast(40).joinToString("\n") { "- $it" } else ""
+        val facts = AiraMemory.agentFacts(40)
         val grp = if (group) "Ye group chat hai: sirf tab jawab do jab seedha $me se poochha gaya ho, warna sirf SKIP likho." else ""
         return """Tum $me ke WhatsApp assistant ho. $me ki taraf se samne wale ko chhota aur natural jawab likho, jaise $me khud likhte hain.
 Language: ${Store.s("lang", "Hinglish")} (samne wala jis zabaan/script mein likhe usi mein jawab do). Style: professional, neutral and brief.

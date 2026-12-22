@@ -30,21 +30,16 @@ object Store {
     private fun load(n: String): JSONArray = try { JSONArray(file(n).readText()) } catch (e: Exception) { JSONArray() }
     private fun save(n: String, a: JSONArray) { file(n).writeText(a.toString()) }
 
-    fun facts(): List<String> { val a = load("memory.json"); return (0 until a.length()).map { a.getString(it) } }
+    private fun legacyFacts(): List<String> { val a = load("memory.json"); return (0 until a.length()).map { a.optString(it) } }
+    /** Migration ke baad AIRA memory hi source hai; nakaam ho to purani file. */
+    fun facts(): List<String> = if (AiraMemory.manager().ready()) AiraMemory.facts() else legacyFacts()
     fun addFact(t: String) {
         if (t.isBlank()) return
+        if (AiraMemory.manager().ready()) { AiraMemory.manager().rememberMemory(MemoryRequest(t, source = MemorySource.USER_MANUAL)); return }
         val a = load("memory.json")
         val n = t.trim()
         for (i in 0 until a.length()) if (a.optString(i).equals(n, true)) return
         a.put(n); save("memory.json", a)
-    }
-    /** Jis yaad mein ye text ho use hata deta hai; kitni hatayi wo wapas deta hai. */
-    fun forgetFact(part: String): Int {
-        if (part.isBlank()) return 0
-        val l = facts().filter { !it.contains(part.trim(), true) }
-        val removed = facts().size - l.size
-        if (removed > 0) save("memory.json", JSONArray(l))
-        return removed
     }
     fun sessions(): List<String> { val a = load("sessions.json"); return (0 until a.length()).map { a.getString(it) } }
     fun addSession(t: String) {
@@ -53,7 +48,6 @@ object Store {
         while (a.length() > 60) a.remove(0)
         save("sessions.json", a)
     }
-    fun delFact(i: Int) { val l = facts().toMutableList(); if (i in l.indices) l.removeAt(i); save("memory.json", JSONArray(l)) }
 
     fun chats(): JSONArray = load("chats.json")
     fun chatCount(): Int { val a = chats(); var n = 0; for (i in 0 until a.length()) if (a.getJSONObject(i).getJSONArray("msgs").length() > 0) n++; return n }
@@ -100,11 +94,13 @@ object Store {
         file("mind.json").delete()
         file("projects.json").delete()
         file("missions.json").delete()
+        AiraMemory.wipe()
     }
-    fun bytes(): Long = listOf("memory.json", "chats.json", "journal.json", "tasks.json", "sessions.json", "mind.json", "projects.json", "missions.json").sumOf { file(it).length() }
+    fun bytes(): Long = listOf("memory.json", "chats.json", "journal.json", "tasks.json", "sessions.json", "mind.json", "projects.json", "missions.json", MemoryStore.FILE).sumOf { file(it).length() }
     fun resetAll() {
         p.edit().clear().apply()
         listOf("memory.json", "chats.json", "inbox.json", "avatar.png", "chars.json", "wa.json", "crash.log", "journal.json", "tasks.json", "sessions.json").forEach { file(it).delete() }
         File(ctx.filesDir, "characters").deleteRecursively()
+        AiraMemory.wipe()
     }
 }

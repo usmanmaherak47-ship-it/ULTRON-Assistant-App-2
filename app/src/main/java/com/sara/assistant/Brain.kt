@@ -134,8 +134,7 @@ $gap"""
     private fun prompt(): String {
         val companion = Store.b("companion", true)
         val persona = persona(companion)
-        val facts = if (Store.b("memory", true)) Store.facts().takeLast(300).joinToString("\n") { "- $it" } else ""
-        val past = if (Store.b("memory", true)) Store.sessions().takeLast(10).joinToString("\n") { "- $it" } else ""
+        val memory = AiraMemory.promptCore()
         val rel = "mehrbaan aur samajhdar AI assistant"
         val confirm = "Har manual outgoing message se pehle user ki clear approval lo. WhatsApp Auto mode sirf tab chale jab user Settings mein khud enable karke uski confirmation de; private, group, financial ya sensitive messages skip karo."
         val wa = if (Store.b("wahelper", false))
@@ -184,12 +183,9 @@ WhatsApp: whatsapp_message mein contact ka naam ya number dono chalte hain. Naye
 Password, PIN ya OTP wali field mein kabhi type mat karo aur unhe awaaz mein dohrao mat.
 $wa
 $confirm
-LAMBI YAADDASHT: user koi bhi pakki baat bataye (naam, pasand, rishte, kaam, plan, tareekhein, aadatein, apps, accounts ke naam, faisle) to poochhe baghair FAURAN remember(fact) se save karo; fact poora aur saaf ho (kis ke baare mein, kya). Jhoot ya badli hui baat ho to purani forget(text) se hata kar nayi remember karo. Purani baat poochhe to pehle neeche ki yaadein dekho, phir recall(query) se dhoondo.
+LAMBI YAADDASHT: user "yaad rakhna / remember this" kahe to remember(fact, category) chalao aur sirf tool ke "saved" jawab par confirm karo. Khud koi lambe kaam ki non-sensitive baat (pasand, project, faisla, goal) pakro to remember(..., source="suggested") aur user ko batao. Andaze ya shak wali baat mat save karo; sensitive baat se pehle poochho; password, OTP ya key kabhi nahi. Correction ho to memory_search se id lekar memory_update. Purani baat ke liye recall(query); kuch na mile to saaf kaho ke yaad nahi, kabhi mat gharo.
 $resume
-Pehle se yaad baatein:
-$facts
-Pichli baat-cheet ke khulase:
-$past
+$memory
 ${Mind.context()}"""
     }
 
@@ -250,11 +246,19 @@ ${Mind.context()}"""
     }
 
     private var savedMsgCount = 0
+    private var sessionId = "s" + System.currentTimeMillis()
+    fun summarizeNow() { try { saveSession() } catch (_: Exception) { } }
     private fun saveSession() {
+        if (msgs.size < savedMsgCount) { savedMsgCount = 0; sessionId = "s" + System.currentTimeMillis() }
         if (!Store.b("memory", true) || msgs.size == savedMsgCount) return
         val us = msgs.filter { it.r == "u" }.map { it.t.trim() }.filter { it.length > 3 }
         if (us.size < 2) return
         savedMsgCount = msgs.size
+        if (AiraMemory.manager().ready()) {
+            AiraMemory.manager().summarizeConversation(sessionId, msgs.takeLast(120).map { it.r to it.t },
+                Mind.projects().map { it.optString("name") })
+            return
+        }
         Store.addSession(SimpleDateFormat("dd MMM yyyy HH:mm", Locale.getDefault()).format(Date()) + ": user ne kaha - " + us.take(5).joinToString(" | ") { it.take(90) })
     }
 
@@ -289,7 +293,9 @@ ${Mind.context()}"""
         if (gl == null) { val e = start(ctx, false); if (e != null) return e }
         val m = Msg("u", t); msgs.add(m); persist(m); curU = null; curS = null
         nudges = 0; touch()
-        if (ready) gl?.sendText(t) else pending = t
+        val context = AiraMemory.promptFor(t)
+        val wire = if (context.isEmpty()) t else "$t\n\n[Memory context, zor se mat parhna]\n$context"
+        if (ready) gl?.sendText(wire) else pending = wire
         ui?.changed()
         return null
     }
@@ -309,25 +315,48 @@ ${Mind.context()}"""
         msgs.add(waiting)
         ui?.changed()
         val history = msgs.filter { it !== waiting }.takeLast(18).map { Msg(it.r, it.t) }
+        val previous = history.dropLast(1).lastOrNull { it.r == "u" }?.t.orEmpty()
         routerWorker.execute {
-            val answer = try {
+            val note = try { captureFromText(text, previous) } catch (e: Exception) { "Yaad save nahi hui." }
+            var answer = try {
                 requestOpenRouterChat(key, model, history)
             } catch (e: Exception) {
                 "OpenRouter error: ${e.message ?: e.javaClass.simpleName}"
             }
+            if (note.isNotEmpty()) answer = "$answer\n\n$note"
             main.post {
                 if (waiting in msgs) {
                     waiting.t = answer
                     persist(waiting)
                     ui?.changed()
+                    if (msgs.size - savedMsgCount >= 6) try { saveSession() } catch (_: Exception) { }
                 }
             }
         }
         return null
     }
 
+    /** Text mode mein tools nahi: "yaad rakhna" app khud pakarti hai. Wapas asli natija. */
+    private fun captureFromText(text: String, previous: String): String {
+        if (!AiraMemory.enabled()) return ""
+        val asked = MemoryCapture.explicit(text)
+        if (asked == null) {
+            MemoryCapture.suggestion(text)?.let { AiraMemory.manager().suggestMemory(it) }
+            return ""
+        }
+        val content = asked.ifBlank { previous }
+        if (content.isBlank()) return "Kya yaad rakhun? Baat likh kar bhejo."
+        return when (val r = AiraMemory.manager().rememberMemory(MemoryRequest(content, source = MemorySource.USER_EXPLICIT))) {
+            is MemoryResult.Ok -> "✓ Yaad rakh liya."
+            is MemoryResult.Duplicate -> "Ye pehle se yaad hai."
+            is MemoryResult.Similar -> "Save nahi kiya: milti-julti yaad maujood hai. Memory screen mein edit karo."
+            is MemoryResult.NeedsConfirmation -> "Ye sensitive lagti hai: Memory screen mein confirm karo."
+            is MemoryResult.Error -> "Save nahi hui: ${r.message}"
+        }
+    }
+
     private fun requestOpenRouterChat(key: String, model: String, history: List<Msg>): String {
-        val facts = if (Store.b("memory", true)) Store.facts().takeLast(60).joinToString("\n") { "- $it" } else ""
+        val memory = AiraMemory.textPrompt(history.lastOrNull { it.r == "u" }?.t.orEmpty())
         val companion = Store.b("companion", true)
         val tone = if (companion) "Dostana, pyaar bhara aur chanchal lehja; kabhi dabao ya control nahi." else "Professional, neutral aur task-focused; romantic roleplay, teasing ya nok-jhok nahi."
         val system = """Tum ${if (companion) "AIRA" else Store.s("name", "ULTRON")} ho, ek helpful AI text assistant. User ka naam ${Store.s("user", "user")} hai.
@@ -335,8 +364,8 @@ Language: ${Store.s("lang", "Urdu")}. Personality: $tone Reply style: ${Store.s(
 ${langRule()}
 Mobile ke liye natural, saaf aur madadgar jawab do; munasib ho to apni raay ya mashwara bhi do. Apne aap ko AI hi batao.
 Is text mode mein Android control tools nahi hain. Kisi app ko open, tap, scroll, type ya message send karne ka dawa mat karo; aise kaam ke liye user ko ULTRON ke Gemini Live mode par switch karne ko kaho.
-Saved user facts:
-$facts"""
+Tum memory save/delete nahi kar sakte; save ka natija app khud batati hai, khud dawa mat karo. Yaad mein jawab na ho to kaho ke yaad nahi, gharo mat.
+$memory"""
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", system))
         history.forEach { m ->
@@ -478,6 +507,7 @@ $facts"""
     override fun onTurnEnd() { main.post {
         curU?.let { persist(it) }; curS?.let { persist(it) }
         curU = null; curS = null; touch(); ui?.changed()
+        if (msgs.size - savedMsgCount >= 30) try { saveSession() } catch (_: Exception) { }
     } }
 
     override fun onInterrupted() { try { player.flush() } catch (_: Throwable) { }; main.post { curS = null } }

@@ -137,7 +137,7 @@ object Tasks {
     // ---------------- agent loop ----------------
     private fun system(): String {
         val me = Store.s("user").ifEmpty { "user" }
-        val facts = if (Store.b("memory", true)) Store.facts().takeLast(40).joinToString("\n") { "- $it" } else ""
+        val facts = AiraMemory.agentFacts(40)
         val ask = if (Store.b("taskconfirm", true))
             "FINAL PUBLISH RULE: Public ya na-wapas-hone wali aakhri action (Post, Publish, Upload, Create channel, Send, Submit, Save changes) dabane se PEHLE ek baar need_user se poochho ('X kar doon?') aur resume ke baad hi dabao. Us ke baad dobara mat poochho."
         else "Final publish/post/upload se pehle user ki approval hamesha zaroor lo."

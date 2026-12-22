@@ -279,6 +279,7 @@ class SaraAccessibilityService : AccessibilityService() {
 
     /** Sirf wahi node (ya uska chhota parent) jo sach mein usi button ka hissa ho; warna asli ungli jaisa tap. */
     private fun clickNode(n: AccessibilityNodeInfo, old: Rect, long: Boolean, force: Boolean): Boolean {
+        if (ownConfirmationOpen()) return false
         val valid = n.refresh()
         val r = Rect()
         n.getBoundsInScreen(r)
@@ -314,7 +315,11 @@ class SaraAccessibilityService : AccessibilityService() {
 
     // ---- gestures ----
     /** Gesture bhej kar uske poore hone ka intezaar (worker thread par). */
+    /** Delete/save ki manzoori sirf insaan de: agent apne hi dialog par tap na kare. */
+    private fun ownConfirmationOpen() = AiraMemory.openDialogs > 0 && activePkg() == packageName
+
     private fun gesture(p: Path, ms: Long): Boolean {
+        if (ownConfirmationOpen()) return false
         val latch = CountDownLatch(1)
         var completed = false
         val cb = object : AccessibilityService.GestureResultCallback() {
