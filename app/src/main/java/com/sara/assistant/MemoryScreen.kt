@@ -2,6 +2,12 @@ package com.sara.assistant
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ContentUris
+import android.content.ContentValues
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.util.concurrent.Executors
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
@@ -24,9 +30,18 @@ import java.util.Locale
 
 /** Memory Management screen (classic Views, ULTRON ke rang). */
 class MemoryScreen(private val act: Activity, private val refresh: () -> Unit) {
+    private companion object { const val PAGE = 10 }
     private var category: MemoryCategory? = null
     private var query = ""
-    private var pinnedOnly = false
+    private var mode = Mode.ALL
+    private var project = ""
+    private var script = 0              // 0 sab, 1 Urdu script, 2 Latin
+    private val io = Executors.newSingleThreadExecutor()
+
+    private enum class Mode(val label: String) {
+        ALL("Sab"), WORKING("Working (abhi)"), SHORT("Short-term"), LONG("Long-term"), RECENT("Haal ki"), PINNED("Pinned"),
+        IMPORTANT("Ahem"), TIMELINE("Timeline"), SUMMARIES("Khulase"), ARCHIVED("Archived"), REVIEW("Duplicate / Takraao"), HEALTH("Health / Backup")
+    }
     private var page = 0
     private var undoBar: View? = null
 
@@ -90,47 +105,165 @@ class MemoryScreen(private val act: Activity, private val refresh: () -> Unit) {
         refresh()
     }
 
+    private class Data(val health: MemoryHealth?, val pending: List<PendingAction>, val page: MemoryPage?, val rows: List<MemoryRecord>,
+                       val issues: List<MemoryIssue>, val projects: List<String>)
+
+    /** Database ka kaam background thread par; UI baad mein bharta hai. */
     fun view(): View {
         val scroll = ScrollView(act)
         val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(4), dp(14), dp(24)) }
         scroll.addView(col)
-        val everything = (manager.searchMemories("") as? MemoryResult.Ok)?.value
-        if (everything == null) { col.block("Memory storage abhi dastyab nahi", "Phone storage check karo aur dobara kholo."); return scroll }
-
-        if (AiraMemory.migrationError.isNotEmpty()) col.block("Migration ruki hui hai (tap = dobara)", AiraMemory.migrationError) {
-            AiraMemory.retryMigration(); refresh()
+        col.block("Load ho raha hai...")
+        val working = Brain.msgs.takeLast(8).map { (if (it.r == "u") "Aap: " else "AIRA: ") + it.t.take(160) }
+        io.execute {
+            val data = try { load() } catch (e: Throwable) { null }
+            act.runOnUiThread {
+                if (act.isFinishing) return@runOnUiThread
+                col.removeAllViews()
+                if (data == null) col.block("Memory storage abhi dastyab nahi", AiraMemory.migrationError.ifEmpty { "Phone storage check karo." })
+                else fill(col, data, working)
+            }
         }
-        if (manager.store.problem.isNotEmpty()) col.block("Storage warning", manager.store.problem)
+        return scroll
+    }
 
-        val counts = MemoryCategory.values().map { c -> c to everything.count { it.category == c } }.filter { it.second > 0 }
-        col.block("Total: ${everything.size}  |  Pinned: ${everything.count { it.pinned }}",
-            counts.joinToString("   ") { "${it.first.label} ${it.second}" })
-        val recent = everything.sortedByDescending { it.createdAt }.take(3)
-        if (recent.isNotEmpty()) col.block("Haal mein judi", recent.joinToString("\n") { "• " + it.content.take(70) })
+    private fun load(): Data {
+        val m = manager
+        val now = System.currentTimeMillis()
+        val base = MemoryFilter(category = category, projectId = project, pinnedOnly = mode == Mode.PINNED,
+            includeExpired = true, archivedOnly = mode == Mode.ARCHIVED)
+        var rows = emptyList<MemoryRecord>()
+        var page: MemoryPage? = null
+        fun scriptOk(r: MemoryRecord) = script == 0 || r.content.any { it in '\u0600'..'\u06FF' } == (script == 1)
+        fun paged(l: List<MemoryRecord>) {
+            val all = l.filter { scriptOk(it) }
+            val pages = maxOf(1, (all.size + PAGE - 1) / PAGE)
+            val p = this.page.coerceIn(0, pages - 1)
+            page = MemoryPage(all.drop(p * PAGE).take(PAGE), all.size, p, pages)
+        }
+        when {
+            query.isNotEmpty() -> paged((m.searchMemories(query, base) as? MemoryResult.Ok)?.value.orEmpty())
+            mode == Mode.TIMELINE -> paged(m.timeline(project = project, limit = 500))
+            mode == Mode.RECENT -> paged(m.top(500, base).sortedByDescending { it.createdAt }.take(30))
+            mode == Mode.IMPORTANT -> paged(m.top(100, base).filter { it.importance >= 4 || it.pinned })
+            mode == Mode.SHORT -> paged(m.top(1000, base).filter { shortTerm(it, now) }.sortedByDescending { it.updatedAt })
+            mode == Mode.LONG -> paged(m.top(1000, base).filter { !shortTerm(it, now) })
+            mode == Mode.SUMMARIES -> page = (m.listMemories(base.copy(category = MemoryCategory.CONVERSATION_SUMMARIES), this.page, PAGE) as? MemoryResult.Ok)?.value
+            mode == Mode.WORKING || mode == Mode.REVIEW || mode == Mode.HEALTH -> {}
+            script != 0 -> paged(m.top(2000, base))
+            else -> page = (m.listMemories(base, this.page, PAGE) as? MemoryResult.Ok)?.value
+        }
+        page?.let { this.page = it.page; rows = it.items }
+        return Data(m.health(), m.pending(), page, rows, if (mode == Mode.REVIEW) m.review() else emptyList(),
+            Mind.projects().map { it.optString("name") }.filter { it.isNotBlank() })
+    }
 
-        for (p in manager.pending()) col.block("Confirm karo: ${p.kind.name}", p.preview) { askPending(p) }
+    private fun shortTerm(r: MemoryRecord, now: Long) = r.category == MemoryCategory.TEMPORARY_CONTEXT ||
+        (r.category == MemoryCategory.CONVERSATION_SUMMARIES && now - r.updatedAt < 7 * 86_400_000L)
+
+    private fun fill(col: LinearLayout, d: Data, working: List<String>) {
+        if (AiraMemory.migrationError.isNotEmpty()) col.block("Storage masla (tap = dobara)", AiraMemory.migrationError) { AiraMemory.retryMigration(); refresh() }
+        val h = d.health
+        if (h != null) col.block("Total: ${h.total}  |  Archived: ${h.archived}  |  Database: ${h.bytes / 1024} KB",
+            h.categories.entries.joinToString("   ") { "${it.key.label} ${it.value}" })
+        for (p in d.pending) col.block("Confirm karo: ${p.kind.name}", p.preview) { askPending(p) }
 
         col.buttons("+ Jodo" to { edit(null) }, (if (query.isEmpty()) "Search" else "Search: ${query.take(12)}") to { search() },
-            (category?.label ?: "All categories") to { pickCategory() })
-        col.buttons((if (pinnedOnly) "Pinned ✓" else "Pinned") to { pinnedOnly = !pinnedOnly; page = 0; refresh() },
-            "Expired saaf" to {
-                report(manager.expireTemporaryMemories(), "Expired yaadein saaf")
-            },
-            "Clear All" to { clearAll() })
+            "View: ${mode.label}" to { pick(Mode.values().map { it.label }) { mode = Mode.values()[it] } })
+        col.buttons((category?.label ?: "All categories") to { pickCategory() },
+            (project.ifEmpty { "All projects" }).take(16) to { pick(listOf("All projects") + d.projects) { project = if (it == 0) "" else d.projects[it - 1] } },
+            listOf("All scripts", "Urdu script", "Roman/English")[script] to { script = (script + 1) % 3; page = 0; refresh() })
 
-        val filter = MemoryFilter(category = category, pinnedOnly = pinnedOnly, includeExpired = true)
-        val matches = (manager.searchMemories(query, filter) as? MemoryResult.Ok)?.value ?: emptyList()
-        val size = 10
-        val pages = maxOf(1, (matches.size + size - 1) / size)
-        page = page.coerceIn(0, pages - 1)
-        if (matches.isEmpty()) col.block(if (everything.isEmpty()) "Abhi koi yaad nahi" else "Is filter mein kuch nahi",
-            "\"+ Jodo\" se khud likho, ya AIRA se kaho: yaad rakhna ...")
-        for (r in matches.drop(page * size).take(size)) col.block(
-            (if (r.pinned) "📌 " else "") + r.content.take(160),
-            "${r.category.label} | ${date(r.createdAt)} | badli ${date(r.updatedAt)} | ahmiyat ${r.importance}/5" +
-                (if (r.expired(System.currentTimeMillis())) " | EXPIRED" else "")) { details(r) }
-        if (pages > 1) col.buttons("‹ Pichla" to { page--; refresh() }, "${page + 1} / $pages" to { }, "Agla ›" to { page++; refresh() })
-        return scroll
+        when (mode) {
+            Mode.WORKING -> col.block("Working memory (maujooda baat-cheet)", working.joinToString("\n").ifEmpty { "Abhi koi baat-cheet nahi" })
+            Mode.REVIEW -> {
+                if (d.issues.isEmpty()) col.block("Koi duplicate ya takraao nahi mila", "Haal ki 200 yaadein check hui.")
+                for (issue in d.issues) col.block(if (issue.contradiction) "Takraao" else "Milti-julti",
+                    "1) ${issue.a.content.take(120)}\n2) ${issue.b.content.take(120)}") { resolve(issue) }
+            }
+            Mode.HEALTH -> healthView(col, h)
+            else -> {
+                if (d.rows.isEmpty()) col.block("Is view mein kuch nahi", "\"+ Jodo\" se likho, ya AIRA se kaho: yaad rakhna ...")
+                for (r in d.rows) col.block(
+                    (if (r.pinned) "[PIN] " else "") + r.content.take(160),
+                    "${r.category.label} | ${date(if (mode == Mode.TIMELINE && r.eventAt > 0) r.eventAt else r.createdAt)} | ahmiyat ${r.importance}/5" +
+                        (if (!r.confirmed) " | unconfirmed" else "") + (if (r.expired(System.currentTimeMillis())) " | EXPIRED" else "")) { details(r) }
+                val p = d.page
+                if (p != null && p.pages > 1) col.buttons("Pichla" to { page--; refresh() }, "${p.page + 1} / ${p.pages}" to { }, "Agla" to { page++; refresh() })
+            }
+        }
+    }
+
+    private fun healthView(col: LinearLayout, h: MemoryHealth?) {
+        val last = Store.s("lastBackup").toLongOrNull() ?: 0L
+        col.block("Health", "Integrity: ${h?.problem?.ifEmpty { "theek" } ?: "-"}\nExpired: ${h?.expired ?: 0}\nPending: ${h?.pending ?: 0}\nAakhri backup: ${date(last)}")
+        col.block(if (Store.b("aisummary", true)) "AI khulasa: ON (tap = off)" else "AI khulasa: OFF (tap = on)",
+            "ON: baat-cheet khulase ke liye usi AI provider (Gemini/OpenRouter) ko jati hai. OFF: sirf phone par.") {
+            Store.put("aisummary", !Store.b("aisummary", true)); refresh()
+        }
+        col.buttons("Backup" to { toast(if (Backup.saveInternal(act).isEmpty()) "Backup nahi bana" else "Backup ban gaya"); refresh() },
+            "Export (lock)" to { passphrase("Export") { export(it) } }, "Import" to { passphrase("Import") { import(it) } })
+        col.buttons("Expired saaf" to { report(manager.expireTemporaryMemories(), "Expired yaadein saaf") }, "Clear All" to { clearAll() })
+    }
+
+    private fun pick(names: List<String>, chosen: (Int) -> Unit) {
+        AlertDialog.Builder(act).setItems(names.toTypedArray()) { _, i -> chosen(i); page = 0; refresh() }.guarded()
+    }
+
+    private fun resolve(issue: MemoryIssue) {
+        fun keep(drop: MemoryRecord) = report(manager.archiveMemory(drop.id, true), "Doosri archive ho gayi")
+        AlertDialog.Builder(act).setTitle(if (issue.contradiction) "Kaunsi baat sahi hai?" else "Milti-julti yaadein")
+            .setMessage("1) ${issue.a.content}\n\n2) ${issue.b.content}")
+            .setPositiveButton("1 rakho") { _, _ -> keep(issue.b) }
+            .setNegativeButton("2 rakho") { _, _ -> keep(issue.a) }
+            .setNeutralButton(if (issue.contradiction) "Baad mein" else "Merge") { _, _ ->
+                if (!issue.contradiction) report(manager.mergeRelatedMemories(listOf(issue.a.id, issue.b.id), true), "Merge ho gayi")
+            }.guarded()
+    }
+
+    private fun passphrase(title: String, ok: (String) -> Unit) {
+        val input = EditText(act).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; hint = "kam az kam 8 characters" }
+        AlertDialog.Builder(act).setTitle("$title passphrase").setView(input)
+            .setPositiveButton(title) { _, _ ->
+                val pass = input.text.toString()
+                if (pass.length < MemoryCrypto.MIN_PASS) toast("Passphrase chhota hai") else ok(pass)
+            }.setNegativeButton("Cancel", null).guarded()
+    }
+
+    private fun inBackground(work: () -> String) {
+        io.execute {
+            val msg = try { work() } catch (e: Throwable) { "Nahi hua (${e.javaClass.simpleName})" }
+            act.runOnUiThread { toast(msg); refresh() }
+        }
+    }
+
+    private fun export(pass: String) = inBackground {
+        if (Build.VERSION.SDK_INT < 29) return@inBackground "Export ke liye Android 10+ chahiye"
+        val bytes = MemoryCrypto.encrypt(manager.exportJson(), pass)
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "AIRA_memory_" + System.currentTimeMillis() + ".aira")
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/")
+        }
+        val uri = act.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return@inBackground "Downloads file nahi bani"
+        act.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return@inBackground "File likhi nahi ja saki"
+        "Encrypted export Downloads mein hai. Passphrase yaad rakho."
+    }
+
+    /** Is app ki banayi hui taaza export (merge; kuch overwrite nahi hota). */
+    private fun import(pass: String) = inBackground {
+        if (Build.VERSION.SDK_INT < 29) return@inBackground "Import ke liye Android 10+ chahiye"
+        val col = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        val id = act.contentResolver.query(col, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+            arrayOf("AIRA_memory_%"), "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { if (it.moveToFirst()) it.getLong(0) else null }
+            ?: return@inBackground "Downloads mein AIRA export nahi mili"
+        val bytes = act.contentResolver.openInputStream(ContentUris.withAppendedId(col, id))?.use { it.readBytes() } ?: return@inBackground "File padh nahi saka"
+        val text = try { MemoryCrypto.decrypt(bytes, pass) } catch (e: Exception) { return@inBackground "Ghalat passphrase ya kharab file" }
+        when (val r = manager.importBackup(text)) {
+            is MemoryResult.Ok -> "${r.value} yaadein import huin"
+            is MemoryResult.Error -> r.message
+            else -> "Import nahi hua"
+        }
     }
 
     private fun search() {
@@ -157,8 +290,17 @@ class MemoryScreen(private val act: Activity, private val refresh: () -> Unit) {
             append("\nExpiry: ${if (r.expiresAt <= 0) "nahi" else date(r.expiresAt)}")
             if (c != null) append("\nTopics: ${c.topics.joinToString()}\nDecisions: ${c.decisions.joinToString(" | ").ifBlank { "-" }}\nFollow-up: ${c.followUps.joinToString(" | ").ifBlank { "-" }}")
         }
-        AlertDialog.Builder(act).setTitle("Yaad").setMessage(message)
-            .setPositiveButton("Edit") { _, _ -> edit(r) }
+        val extra = buildString {
+            if (r.entities.isNotEmpty()) append("\nLog / cheezen: ${r.entities.joinToString()}")
+            manager.related(r.id).take(5).forEach { append("\nJudi: ${it.content.take(70)}") }
+            manager.store.history(r.id).take(3).forEach { append("\nPehle: ${it.second.take(70)}") }
+        }
+        AlertDialog.Builder(act).setTitle("Yaad").setMessage(message + extra)
+            .setPositiveButton("Edit / Archive") { _, _ ->
+                pick(listOf("Edit", if (r.archived) "Archive se wapas" else "Archive")) {
+                    if (it == 0) edit(r) else report(manager.archiveMemory(r.id, !r.archived), "Ho gaya")
+                }
+            }
             .setNeutralButton(if (r.pinned) "Unpin" else "Pin") { _, _ -> report(manager.pinMemory(r.id, !r.pinned), "Ho gaya") }
             .setNegativeButton("Delete") { _, _ ->
                 AlertDialog.Builder(act).setMessage("Ye yaad delete karun?\n\n${r.content.take(200)}")
@@ -218,6 +360,7 @@ class MemoryScreen(private val act: Activity, private val refresh: () -> Unit) {
             PendingAction.Kind.SAVE -> "Ye yaad rakhun?"
             PendingAction.Kind.UPDATE -> "Ye yaad badlun?"
             PendingAction.Kind.DELETE -> "Ye yaad delete karun?"
+            PendingAction.Kind.MERGE -> "Ye do yaadein ek karun?"
         }
         AlertDialog.Builder(act).setTitle(title).setMessage(p.preview)
             .setPositiveButton("Haan") { _, _ -> report(manager.confirm(p.id), "Ho gaya") }

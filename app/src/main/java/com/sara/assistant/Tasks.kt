@@ -109,6 +109,7 @@ object Tasks {
         t.status = status; t.summary = summary; t.end = System.currentTimeMillis()
         saveTask(t)
         Memory.journal("task", "$status: ${t.goal} - $summary")
+        AiraMemory.capture("task:${t.goal}", "Task ($status): ${t.goal.take(300)} - ${summary.take(300)}", MemoryCategory.PROJECT_CONTEXT)
         thread = null
         changed()
         notifyUser(ctx, if (status == "done") "Task poora hua" else "Task ruka", t.goal + "\n" + summary)

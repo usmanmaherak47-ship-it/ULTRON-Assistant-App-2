@@ -21,7 +21,7 @@ object Privacy {
         "binance", "coinbase", "trustwallet", "metamask", "nayapay", "sadapay", "hdfc", "icici", "kotak", "sbi.", "meezan")
 
     /** Lock ON ho to ye tools phir bhi chal sakte hain (phone ka koi personal data nahi chhoote). */
-    private val allowedWhenLocked = setOf("remember", "recall", "forget", "memory_search", "memory_list", "memory_update", "memory_pin", "note_to_self", "my_notes", "my_projects", "mission_create", "mission_step_done", "mission_status", "mission_cancel", "create_website", "update_website", "patch_website", "read_website",
+    private val allowedWhenLocked = setOf("remember", "recall", "forget", "memory_search", "memory_list", "memory_update", "memory_pin", "memory_get", "memory_unpin", "memory_timeline", "memory_related", "memory_entity_search", "memory_project_history", "memory_summarize", "memory_consolidate", "memory_health", "memory_archive", "memory_restore", "memory_import", "note_to_self", "my_notes", "my_projects", "mission_create", "mission_step_done", "mission_status", "mission_cancel", "create_website", "update_website", "patch_website", "read_website",
         "list_websites", "create_app", "build_project", "improve_project", "project_status", "stop_project", "run_project", "site_add_image", "task_status", "stop_task", "ask_document", "ask_gpt", "torch",
         "browser_open", "browser_search", "browser_read", "browser_links", "browser_click", "browser_type", "browser_scroll", "browser_nav", "browser_history", "browser_screenshot")
 

@@ -24,8 +24,10 @@ object Backup {
     fun bundle(ctx: Context): JSONObject {
         val files = JSONObject()
         ctx.filesDir.listFiles()?.forEach { f ->
-            if (f.isFile && f.name.endsWith(".json") && f.length() < 6_000_000) try { files.put(f.name, f.readText()) } catch (_: Throwable) { }
+            if (f.isFile && f.name.endsWith(".json") && !f.name.startsWith("aira_memory") && f.length() < 6_000_000) try { files.put(f.name, f.readText()) } catch (_: Throwable) { }
         }
+        // yaadein database mein hain: export kar ke purane naam se rakhte hain, taake restore wahi rahe
+        files.put(MemoryStore.FILE, AiraMemory.manager().exportJson())
         var total = 0L
         val sites = File(ctx.filesDir, "sites")
         if (sites.isDirectory) sites.walkTopDown().forEach { f ->

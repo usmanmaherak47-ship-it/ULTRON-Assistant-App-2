@@ -3,10 +3,16 @@ package com.sara.assistant
 import org.json.JSONObject
 
 /** Gemini tool calls -> MemoryManager. Jawab hamesha asli natija batata hai. */
-class MemoryTools(private val m: MemoryManager, private val history: (String) -> String = { "" }, private val clock: () -> Long = System::currentTimeMillis) {
+class MemoryTools(private val m: MemoryManager, private val history: (String) -> String = { "" }, private val clock: () -> Long = System::currentTimeMillis,
+                  private val summarize: () -> String = { "NAHI hua: yahan khulasa dastyab nahi" },
+                  private val export: () -> String = { "NAHI hua: app ke Memory screen se export karo" }) {
     companion object {
-        val NAMES = setOf("remember", "recall", "forget", "memory_search", "memory_list", "memory_update", "memory_pin")
-        private val WRITES = setOf("remember", "forget", "memory_update", "memory_pin")
+        private const val DAY = 86_400_000L
+        val NAMES = setOf("remember", "recall", "forget", "memory_search", "memory_list", "memory_update", "memory_pin", "memory_get", "memory_unpin",
+            "memory_timeline", "memory_related", "memory_entity_search", "memory_project_history", "memory_summarize", "memory_consolidate",
+            "memory_health", "memory_archive", "memory_restore", "memory_export", "memory_import")
+        private val WRITES = setOf("remember", "forget", "memory_update", "memory_pin", "memory_unpin", "memory_summarize", "memory_consolidate",
+            "memory_archive", "memory_restore")
         private const val NOTHING = "koi saved memory nahi mili. Andaza mat lagao; user ko batao ke ye yaad nahi."
     }
 
@@ -23,8 +29,63 @@ class MemoryTools(private val m: MemoryManager, private val history: (String) ->
                 is MemoryResult.Ok -> if (r.value.pinned) "pin ho gayi: ${r.value.id}" else "unpin ho gayi: ${r.value.id}"
                 else -> say(r)
             }
+            "memory_unpin" -> when (val r = m.pinMemory(a.optString("id"), false)) {
+                is MemoryResult.Ok -> "unpin ho gayi: ${r.value.id}"
+                else -> say(r)
+            }
+            "memory_get" -> get(a.optString("id"))
+            "memory_timeline" -> rows(m.timeline(date(a.optString("from"), 0L), date(a.optString("to"), Long.MAX_VALUE - DAY) + DAY - 1, a.optString("project"), limit(a)))
+            "memory_related" -> if (m.get(a.optString("id")) == null) "NAHI hua: id nahi mili" else rows(m.related(a.optString("id")))
+            "memory_entity_search" -> list(m.searchMemories(a.optString("name")), limit(a))
+            "memory_project_history" -> projectHistory(a)
+            "memory_summarize" -> summarize()
+            "memory_consolidate" -> consolidate()
+            "memory_health" -> m.health()?.let { h -> "total ${h.total}, archived ${h.archived}, expired ${h.expired}, pending ${h.pending}, " +
+                "size ${h.bytes / 1024} KB, ${h.problem.ifEmpty { "koi masla nahi mila" }}" } ?: "NAHI hua: health check fail"
+            "memory_archive" -> archive(a.optString("id"), true)
+            "memory_restore" -> archive(a.optString("id"), false)
+            "memory_export" -> export()
+            "memory_import" -> "NAHI hua: import ke liye user app ke Memory screen mein khud file aur passphrase de"
             else -> "unknown memory tool"
         }
+    }
+
+    private fun rows(l: List<MemoryRecord>) = if (l.isEmpty()) NOTHING else l.joinToString("\n") { row(it) }
+
+    private fun date(s: String, fallback: Long): Long = try {
+        if (s.isBlank()) fallback else java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(s)?.time ?: fallback
+    } catch (e: Exception) { fallback }
+
+    private fun get(id: String): String {
+        val r = m.get(id) ?: return "NAHI hua: id nahi mili"
+        if ("secret" in r.tags) return "${r.id}: [hidden]"
+        val history = m.store.history(id).take(5).joinToString("") { "\n  pehle: " + it.second.take(120) }
+        return MemoryPromptBuilder.format(listOf(r), 2000) + "\nsource ${r.source.name}, confirmed ${r.confirmed}, pinned ${r.pinned}, project ${r.projectId.ifBlank { "-" }}$history"
+    }
+
+    private fun projectHistory(a: JSONObject): String {
+        val name = a.optString("project")
+        val all = LinkedHashMap<String, MemoryRecord>()
+        if (name.isNotBlank()) (m.listMemories(MemoryFilter(projectId = name), pageSize = 20) as? MemoryResult.Ok)?.value?.items?.forEach { all[it.id] = it }
+        if (all.size < 10) (m.listMemories(MemoryFilter(category = MemoryCategory.PROJECT_CONTEXT), pageSize = 20) as? MemoryResult.Ok)?.value?.items
+            ?.filter { name.isBlank() || it.projectId.equals(name, true) || it.content.contains(name, true) }?.forEach { all[it.id] = it }
+        return rows(all.values.filter { "secret" !in it.tags }.sortedByDescending { it.updatedAt }.take(20))
+    }
+
+    private fun consolidate(): String {
+        val issues = m.review(max = 8)
+        if (issues.isEmpty()) return "haal ki yaadon mein duplicate ya takraao nahi mila"
+        var queued = 0
+        val lines = issues.map {
+            if (!it.contradiction && m.proposeMerge(it) is MemoryResult.NeedsConfirmation) queued++
+            (if (it.contradiction) "TAKRAAO: " else "MILTI-JULTI: ") + row(it.a) + " <> " + row(it.b)
+        }
+        return "Kuch badla nahi gaya. $queued merge tajweezen app mein user ki confirmation ka intezar kar rahi hain.\n" + lines.joinToString("\n")
+    }
+
+    private fun archive(id: String, on: Boolean): String = when (val r = m.archiveMemory(id, on)) {
+        is MemoryResult.Ok -> if (on) "archive ho gayi: $id" else "archive se wapas: $id"
+        else -> say(r)
     }
 
     private fun filter(a: JSONObject) = MemoryFilter(category = MemoryCategory.parse(a.optString("category")), projectId = a.optString("project"))

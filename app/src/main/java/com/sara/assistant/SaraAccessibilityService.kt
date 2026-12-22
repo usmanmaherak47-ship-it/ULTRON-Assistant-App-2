@@ -448,6 +448,11 @@ class SaraAccessibilityService : AccessibilityService() {
     /** Poora screenshot (Bitmap). Protected app / Privacy Lock par kabhi nahi. */
     fun screenshotRaw(cb: (Bitmap?) -> Unit) {
         if (Build.VERSION.SDK_INT < 30 || Privacy.locked() || Privacy.blocked(activePkg())) { cb(null); return }
+        capture30(cb)
+    }
+
+    @android.annotation.TargetApi(30)
+    private fun capture30(cb: (Bitmap?) -> Unit) {
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(r: AccessibilityService.ScreenshotResult) {

@@ -102,6 +102,7 @@ object Updater {
         }.start()
     }
 
+    @android.annotation.SuppressLint("InlinedApi")
     private fun download(act: Activity, url: String, ver: String) {
         if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
             toast(act, "Pehle ULTRON ko 'Install unknown apps' ki ijazat do, phir dobara Check for Updates dabao")
@@ -126,7 +127,8 @@ object Updater {
                 }
             }
             val f = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-            if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(rcv, f, Context.RECEIVER_EXPORTED) else app.registerReceiver(rcv, f)
+            // 3-argument overload API 26 se hai; DownloadManager ka broadcast system se aata hai
+            app.registerReceiver(rcv, f, Context.RECEIVER_EXPORTED)
             toast(app, "Download shuru ho gaya. Mukammal hote hi install screen khulegi.")
         } catch (e: Throwable) { toast(app, "Download shuru nahi hua: ${e.message}") }
     }

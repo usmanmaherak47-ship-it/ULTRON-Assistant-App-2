@@ -28,6 +28,11 @@ object Mind {
         a.put(JSONObject().put("ts", System.currentTimeMillis()).put("k", kind.trim().ifBlank { "idea" }.take(16)).put("t", t.take(500)))
         while (a.length() > 300) a.remove(0)
         Store.saveArr(NOTES, a)
+        when (kind.trim()) {
+            "decision" -> AiraMemory.capture("note:$t", "Faisla: $t", MemoryCategory.PROJECT_CONTEXT)
+            "user" -> AiraMemory.capture("note:$t", t, MemoryCategory.USER_PREFERENCES)
+            "lesson" -> AiraMemory.capture("note:$t", "Sabaq: $t", MemoryCategory.PROCEDURES)
+        }
         return "diary mein likh liya"
     }
 
@@ -67,6 +72,7 @@ object Mind {
         while (n.length() > 100) n.remove(0)
         Store.saveArr(PROJ, n)
         ActivityLog.info("project yaaddasht: $name ($kind)")
+        AiraMemory.capture("project:$name", "Project $name ($kind): ${summary.take(400)}", MemoryCategory.PROJECT_CONTEXT, name)
     }
 
     fun projects(): List<JSONObject> {
@@ -118,6 +124,8 @@ object Mind {
         for (i in 0 until sa.length()) if (!sa.getJSONObject(i).optBoolean("done")) { idx = i; break }
         if (idx < 0) { m.put("status", "done"); saveMission(m); return "mission pehle hi mukammal hai" }
         sa.getJSONObject(idx).put("done", true).put("note", note.take(200))
+        AiraMemory.capture("mission:${m.optLong("id")}", "Mission '${m.optString("title")}': step ${idx + 1}/${sa.length()} mukammal (${sa.getJSONObject(idx).optString("t")}). ${note.take(200)}",
+            MemoryCategory.PROJECT_CONTEXT, m.optString("title"))
         val next = (idx + 1 until sa.length()).firstOrNull { !sa.getJSONObject(it).optBoolean("done") }
         if (next == null) {
             m.put("status", "done"); saveMission(m)

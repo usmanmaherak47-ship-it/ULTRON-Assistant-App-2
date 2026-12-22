@@ -96,7 +96,7 @@ object Store {
         file("missions.json").delete()
         AiraMemory.wipe()
     }
-    fun bytes(): Long = listOf("memory.json", "chats.json", "journal.json", "tasks.json", "sessions.json", "mind.json", "projects.json", "missions.json", MemoryStore.FILE).sumOf { file(it).length() }
+    fun bytes(): Long = listOf("memory.json", "chats.json", "journal.json", "tasks.json", "sessions.json", "mind.json", "projects.json", "missions.json", "aira_memory.db", MemoryStore.FILE).sumOf { file(it).length() }
     fun resetAll() {
         p.edit().clear().apply()
         listOf("memory.json", "chats.json", "inbox.json", "avatar.png", "chars.json", "wa.json", "crash.log", "journal.json", "tasks.json", "sessions.json").forEach { file(it).delete() }

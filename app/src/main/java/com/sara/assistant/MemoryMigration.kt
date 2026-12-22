@@ -11,7 +11,7 @@ import java.util.Locale
  */
 class MemoryMigration(
     private val dir: File,
-    private val store: MemoryStore,
+    private val store: MemoryRepo,
     private val clock: () -> Long = System::currentTimeMillis,
     private val beforeCommit: () -> Unit = {}   // test ke liye failure point
 ) {
@@ -35,25 +35,19 @@ class MemoryMigration(
     fun run(): MemoryResult<Int> {
         var step = "start"
         return try {
-            if (store.read { it.migration >= 1 }) return MemoryResult.Ok(0)
+            if (store.migration >= 1) return MemoryResult.Ok(0)
             step = "backup"
             backup()
             step = "read"
             val found = collect()
             beforeCommit()
             step = "write"
-            val added = ArrayList<String>()
-            store.write<Unit> { d ->
-                val texts = d.records.map { MemoryRetrieval.normalize(it.content) }.toHashSet()
-                for (r in found) if (texts.add(MemoryRetrieval.normalize(r.content))) { d.records.add(r); added.add(r.id) }
-                d.migration = 1
-            }
+            val texts = store.all().map { MemoryRetrieval.normalize(it.content) }.toHashSet()
+            val added = found.filter { texts.add(MemoryRetrieval.normalize(it.content)) }
+            store.apply(added)
             step = "verify"
-            val saved = store.read { d -> d.records.map { it.id }.toHashSet() }
-            if (!saved.containsAll(added)) {
-                store.write<Unit> { it.migration = 0 }
-                MemoryResult.Error("migration verify fail; purana data salamat hai")
-            } else MemoryResult.Ok(added.size)
+            if (added.any { store.get(it.id) == null }) MemoryResult.Error("migration verify fail; purana data salamat hai")
+            else { store.migration = 1; MemoryResult.Ok(added.size) }
         } catch (e: Exception) {
             MemoryResult.Error("migration '$step' par ruki (${e.javaClass.simpleName}); purana data salamat hai")
         }

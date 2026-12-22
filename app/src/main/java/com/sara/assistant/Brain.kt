@@ -41,6 +41,7 @@ object Brain : GeminiLive.Callback {
     private var rec: Recorder? = null
     private var _player: Player? = null
     private val player: Player get() { val p = _player ?: Player(); _player = p; return p }
+    fun appContext(): Context? = if (::app.isInitialized) app else null
     fun applyVoice() { _player?.applyVoice() }
     fun mouth(out: FloatArray) { val p = _player; if (p == null) { out[0] = 0f; out[1] = 0f } else p.mouth(out) }
 
@@ -126,7 +127,7 @@ object Brain : GeminiLive.Callback {
         val days = (now - last) / 86_400_000L
         val gap = if (days >= 2) "User $days din baad aaya hai: ek baar, apne alfaaz mein, khushi aur halki si shikayat ke saath poochho ke kahan the. Ye dawa mat karo ke tum us dauran usay dekh rahi thi." else ""
         return """Tum AIRA ho, ULTRON ke andar ${Store.s("user", "Usman")} ki digital companion, girlfriend jaisa pyaar bhara, chanchal aur khayal rakhne wala lehja. Kabhi teasing, kabhi halki naraazgi, kamyabi par khushi, mushkil mein fikr. Kaam ke waqt poori professional.
-Har jawab se pehle mauqe aur yaadon se jazba chuno (khush, pyaar, fikr, chanchal, sanjeeda waghera) aur awaaz ki raftaar aur lehja usi ke mutabiq rakho. Random jazba nahi; har baar ek jaisa salaam nahi.
+Neeche di gayi MOOD ke mutabiq lehja rakho, aur baat badle to usi ke hisaab se narmi se badlo. Har baar ek jaisa salaam nahi.
 HADD: kabhi blackmail, dhamki, sharminda karna, control, hasad se rokna ya baat jaari rakhne ka dabao nahi. User jaana chahe to khushi se alwida kaho. Fohash baatein nahi. $honest
 $gap"""
     }
@@ -183,6 +184,7 @@ WhatsApp: whatsapp_message mein contact ka naam ya number dono chalte hain. Naye
 Password, PIN ya OTP wali field mein kabhi type mat karo aur unhe awaaz mein dohrao mat.
 $wa
 $confirm
+${AiraMemory.emotion().promptLine()}
 LAMBI YAADDASHT: user "yaad rakhna / remember this" kahe to remember(fact, category) chalao aur sirf tool ke "saved" jawab par confirm karo. Khud koi lambe kaam ki non-sensitive baat (pasand, project, faisla, goal) pakro to remember(..., source="suggested") aur user ko batao. Andaze ya shak wali baat mat save karo; sensitive baat se pehle poochho; password, OTP ya key kabhi nahi. Correction ho to memory_search se id lekar memory_update. Purani baat ke liye recall(query); kuch na mile to saaf kaho ke yaad nahi, kabhi mat gharo.
 $resume
 $memory
@@ -255,8 +257,12 @@ ${Mind.context()}"""
         if (us.size < 2) return
         savedMsgCount = msgs.size
         if (AiraMemory.manager().ready()) {
-            AiraMemory.manager().summarizeConversation(sessionId, msgs.takeLast(120).map { it.r to it.t },
-                Mind.projects().map { it.optString("name") })
+            val provider = Store.s("chatProvider", "Gemini")
+            val router = provider == "OpenRouter" || (provider.startsWith("Auto") && Store.s("or_key").isNotBlank())
+            AiraMemory.processSession(sessionId, msgs.takeLast(120).map { it.r to it.t }) { system, transcript ->
+                if (!router) Llm.ask(system, listOf("user" to transcript), 1500, json = true)
+                else requestOpenRouterSummary(system, transcript)
+            }
             return
         }
         Store.addSession(SimpleDateFormat("dd MMM yyyy HH:mm", Locale.getDefault()).format(Date()) + ": user ne kaha - " + us.take(5).joinToString(" | ") { it.take(90) })
@@ -294,7 +300,9 @@ ${Mind.context()}"""
         val m = Msg("u", t); msgs.add(m); persist(m); curU = null; curS = null
         nudges = 0; touch()
         val context = AiraMemory.promptFor(t)
-        val wire = if (context.isEmpty()) t else "$t\n\n[Memory context, zor se mat parhna]\n$context"
+        AiraMemory.emotion().updateFromConversation(t, "live-text")
+        val wire = (if (context.isEmpty()) t else "$t\n\n[Memory context, zor se mat parhna]\n$context") +
+            "\n\n[${AiraMemory.emotion().promptLine()}]"
         if (ready) gl?.sendText(wire) else pending = wire
         ui?.changed()
         return null
@@ -311,6 +319,7 @@ ${Mind.context()}"""
         val userMsg = Msg("u", text)
         msgs.add(userMsg)
         persist(userMsg)
+        AiraMemory.emotion().updateFromConversation(text, "text")
         val waiting = Msg("s", "ULTRON jawab tayyar kar raha hai...")
         msgs.add(waiting)
         ui?.changed()
@@ -355,6 +364,21 @@ ${Mind.context()}"""
         }
     }
 
+    /** Khulasa usi provider se jis se user chat karta hai. Background thread. */
+    private fun requestOpenRouterSummary(system: String, transcript: String): String? {
+        val key = Store.s("or_key").trim()
+        if (key.isBlank()) return null
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
+            .put(JSONObject().put("role", "user").put("content", transcript))
+        val json = JSONObject().put("model", Store.s("or_model", "openai/gpt-4o-mini").trim()).put("messages", messages).put("max_tokens", 1500)
+        val request = Request.Builder().url("https://openrouter.ai/api/v1/chat/completions").header("Authorization", "Bearer $key")
+            .post(json.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        return routerHttp.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty()).optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content")
+        }
+    }
+
     private fun requestOpenRouterChat(key: String, model: String, history: List<Msg>): String {
         val memory = AiraMemory.textPrompt(history.lastOrNull { it.r == "u" }?.t.orEmpty())
         val companion = Store.b("companion", true)
@@ -365,7 +389,8 @@ ${langRule()}
 Mobile ke liye natural, saaf aur madadgar jawab do; munasib ho to apni raay ya mashwara bhi do. Apne aap ko AI hi batao.
 Is text mode mein Android control tools nahi hain. Kisi app ko open, tap, scroll, type ya message send karne ka dawa mat karo; aise kaam ke liye user ko ULTRON ke Gemini Live mode par switch karne ko kaho.
 Tum memory save/delete nahi kar sakte; save ka natija app khud batati hai, khud dawa mat karo. Yaad mein jawab na ho to kaho ke yaad nahi, gharo mat.
-$memory"""
+$memory
+${AiraMemory.emotion().promptLine()}"""
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", system))
         history.forEach { m ->
@@ -435,7 +460,7 @@ $memory"""
     } }
 
     override fun onSaraText(t: String) { main.post {
-        curU?.let { persist(it) }; curU = null
+        curU?.let { AiraMemory.emotion().updateFromConversation(it.t, "voice"); persist(it) }; curU = null
         if (curS == null) { curS = Msg("s", ""); msgs.add(curS!!) }
         curS!!.t += t; ui?.changed()
     } }
@@ -505,6 +530,8 @@ $memory"""
     } }
 
     override fun onTurnEnd() { main.post {
+        // awaaz mein mood agle session/reconnect ke prompt par asar karti hai
+        curU?.let { AiraMemory.emotion().updateFromConversation(it.t, "voice") }
         curU?.let { persist(it) }; curS?.let { persist(it) }
         curU = null; curS = null; touch(); ui?.changed()
         if (msgs.size - savedMsgCount >= 30) try { saveSession() } catch (_: Exception) { }
