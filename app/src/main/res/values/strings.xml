@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">ULTRON</string>
     <string name="acc_desc">ULTRON ko screen samajhne aur user ke kehne par buttons dabane ki permission</string>
+    <string name="widget_title">ULTRON</string>
+    <string name="widget_subtitle">Tap mic for quick voice</string>
+    <string name="widget_mic_desc">Start ULTRON voice assistant</string>
 </resources>

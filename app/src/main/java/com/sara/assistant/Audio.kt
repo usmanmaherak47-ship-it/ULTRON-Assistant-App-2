@@ -50,8 +50,8 @@ class Player {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-        .setBufferSizeInBytes(AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT) * 4)
+        .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT) * 4, 16384))
         .setTransferMode(AudioTrack.MODE_STREAM).build()
     private val ex = Executors.newSingleThreadExecutor()
     private val lock = Any()
@@ -65,15 +65,18 @@ class Player {
     private var accN = 0
     private var prev = 0
 
-    init { t.play(); applyVoice() }
+    init {
+        try {
+            if (t.state == AudioTrack.STATE_INITIALIZED) t.play()
+        } catch (_: Throwable) { }
+        applyVoice()
+    }
 
     /** Awaaz bhaari karne ke liye pitch neeche (speed wahi). Settings > Character & Voice se badalta hai. */
     fun applyVoice() {
         try {
-            if (Build.VERSION.SDK_INT >= 23) {
-                val pitch = (Store.i("pitch", 100) / 100f).coerceIn(0.70f, 1.10f)
-                t.playbackParams = PlaybackParams().setSpeed(1.0f).setPitch(pitch)
-            }
+            val pitch = (Store.i("pitch", 100) / 100f).coerceIn(0.70f, 1.10f)
+            t.playbackParams = PlaybackParams().setSpeed(1.0f).setPitch(pitch)
         } catch (_: Throwable) { }
     }
 

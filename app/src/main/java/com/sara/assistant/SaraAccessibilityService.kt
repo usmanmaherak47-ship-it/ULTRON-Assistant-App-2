@@ -65,8 +65,8 @@ class SaraAccessibilityService : AccessibilityService() {
         "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
         "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
         "quick_settings" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
-        "lock" -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
-        "screenshot" -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        "lock" -> if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) else false
+        "screenshot" -> if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) else false
         "enter" -> submit()
         else -> false
     }
@@ -93,7 +93,7 @@ class SaraAccessibilityService : AccessibilityService() {
             val secure = n.isPassword
             val txt = if (secure) null else n.text?.toString()
             val desc = n.contentDescription?.toString()
-            val hint = if (Build.VERSION.SDK_INT >= 26) n.hintText?.toString() else null
+            val hint = n.hintText?.toString()
             var label: String? = null
             var kind = ""
             if (secure) {
@@ -443,31 +443,39 @@ class SaraAccessibilityService : AccessibilityService() {
     /** Poora screenshot (Bitmap). Protected app / Privacy Lock par kabhi nahi. */
     fun screenshotRaw(cb: (Bitmap?) -> Unit) {
         if (Build.VERSION.SDK_INT < 30 || Privacy.locked() || Privacy.blocked(activePkg())) { cb(null); return }
+        takeScreenshotApi30(cb)
+    }
+
+    @android.annotation.TargetApi(30)
+    private fun takeScreenshotApi30(cb: (Bitmap?) -> Unit) {
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
+                    val buf = r.hardwareBuffer
                     try {
-                        val hw = Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace)!!
-                        val bmp = hw.copy(Bitmap.Config.ARGB_8888, false)
-                        r.hardwareBuffer.close()
+                        val hw = Bitmap.wrapHardwareBuffer(buf, r.colorSpace)
+                        val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
                         cb(bmp)
-                    } catch (e: Exception) { cb(null) }
+                    } catch (_: Exception) { cb(null) }
+                    finally { try { buf.close() } catch (_: Throwable) { } }
                 }
                 override fun onFailure(code: Int) { cb(null) }
             })
-        } catch (e: Exception) { cb(null) }
+        } catch (_: Exception) { cb(null) }
     }
 
     /** Screenshot JPEG bytes (agent / click_visual ke liye). Fail par null. */
     fun screenshotBytes(width: Int = 720, quality: Int = 60, cb: (ByteArray?) -> Unit) {
         screenshotRaw { bmp ->
-            if (bmp == null) cb(null)
+            if (bmp == null || bmp.width <= 0 || bmp.height <= 0) cb(null)
             else try {
-                val sm = Bitmap.createScaledBitmap(bmp, width, bmp.height * width / bmp.width, true)
+                val tw = width.coerceAtLeast(1)
+                val th = (bmp.height.toLong() * tw / bmp.width).toInt().coerceAtLeast(1)
+                val sm = Bitmap.createScaledBitmap(bmp, tw, th, true)
                 val os = ByteArrayOutputStream()
                 sm.compress(Bitmap.CompressFormat.JPEG, quality, os)
                 cb(os.toByteArray())
-            } catch (e: Exception) { cb(null) }
+            } catch (_: Exception) { cb(null) }
         }
     }
 

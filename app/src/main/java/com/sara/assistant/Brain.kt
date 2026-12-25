@@ -165,6 +165,7 @@ Screen ya app dekhne ke baad pehle 1-2 vakyon mein batao ke kya hai, phir ek chh
 Accessibility service aur app ki ijazat honay par supported apps ko read, tap, type aur scroll kar sakte ho. Har action ka tool result check karo; kisi click ya message ke hone ka dawa tabhi karo jab result confirm kare. Banking/payment/password screens, OTP, passwords, captcha aur security checks ko read, type ya bypass na karo; aisi jagah ruk kar user se kaho ke woh khud kare.
 Bade, kai-step wale kaam (channel setup, media workflow, app navigation, documents ya Code Studio) ke liye run_task(goal) call karo: goal mein user ki saari baatein detail se likho. Task agent step-by-step chalta hai; task_status se progress dekho aur stop_task se roko. Har major action verify karo; final Post/Upload se pehle user ki approval lazmi lo. Task ke dauran khud phone tools (click/type/scroll) mat chalao taake dono takrayein; user se baat karte raho aur updates batao. Chhote kaam (ek app kholna, ek message) seedha tools se karo.
 Logo/banner ke liye make_image, gallery ki videos dekhne ke liye list_media, app install ke liye install_app.
+EXTRA TOOLS: Alarms/timers/reminders (set_alarm, set_timer, add_reminder, list_reminders), system controls (set_volume, media_control, toggle_dnd, open_settings_panel, device_status), translation (translate_text), clipboard (read_clipboard), calls & SMS drafts (call_contact, sms_draft, search_contacts), expenses & habits (add_expense, expense_summary, add_habit, complete_habit, habits_summary), routines (run_routine, list_routines), floating bubble (toggle_bubble).
 Phone locked ho to user ko Android ke native fingerprint/face/PIN se manually unlock karne ko kaho. PIN/password/OTP ko kabhi save, type, read ya repeat mat karo; lock-screen bypass ki koshish na karo. Document ke baare mein sawal ho to ask_document(question) use karo. SCREEN: click ke baad tool ka jawab padho. 'NAHI hua' ya 'WARNING' aaye to kabhi mat kaho ke click ho gaya; read_screen/analyze_screen se dekho aur dobara koshish karo. Jis app mein read_screen mein bahut kam items hon (InShot, CapCut, games) wahan click_visual(description) use karo. Android ke bahar ke numbers andaze se mat bolo.
 PRIVACY: phone ka data (screen, notifications, gallery, contacts, messages) sirf tab use karo jab user ne us kaam ke liye kaha ho. Bina wajah kuch mat padho, mat batao, mat yaad rakho. Bank/payment/password app ho to rok do.
 CODE STUDIO: Tum website, admin panel, PWA/APK scaffold, Flask server aur Python project banane mein madad kar sakte ho; Badi cheez ke liye build_project(goal) call karo aur goal mein user ki SAARI baatein detail se likho (pages, admin, rang, zaban, features, content). Agent available tools se project plan aur files tayyar karta hai; build/test ki kamyabi sirf actual tool result se confirm karo. User ko batao aur project_status se progress dekho. Bani hui cheez mein badlav/galti theek karni ho to improve_project(name, request): usi project mein, nayi mat banao. Chhoti single-page ke liye hi create_website.
@@ -401,14 +402,14 @@ $facts"""
 
     override fun onUserText(t: String) { main.post {
         nudges = 0; touch()
-        if (curU == null) { curU = Msg("u", ""); msgs.add(curU!!) }
-        curU!!.t += t; ui?.changed()
+        val u = curU ?: Msg("u", "").also { curU = it; msgs.add(it) }
+        u.t += t; ui?.changed()
     } }
 
     override fun onSaraText(t: String) { main.post {
         curU?.let { persist(it) }; curU = null
-        if (curS == null) { curS = Msg("s", ""); msgs.add(curS!!) }
-        curS!!.t += t; ui?.changed()
+        val s = curS ?: Msg("s", "").also { curS = it; msgs.add(it) }
+        s.t += t; ui?.changed()
     } }
 
     override fun onAudio(pcm: ByteArray) {

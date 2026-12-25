@@ -97,6 +97,36 @@ object Actions {
                     Thread.sleep(ms)
                     done("waited")
                 }
+                "set_alarm" -> done(Reminders.setAlarm(ctx, a.optInt("hour", 7), a.optInt("minute", 0), a.optString("label", "ULTRON Alarm")))
+                "set_timer" -> done(Reminders.setTimer(ctx, a.optInt("seconds", 60), a.optString("label", "ULTRON Timer")))
+                "add_reminder" -> done(Reminders.addReminderInMinutes(ctx, a.optString("title"), a.optInt("minutes", 10)))
+                "list_reminders" -> done(Reminders.listText())
+                "set_volume" -> done(SysControls.setVolume(ctx, a.optInt("percent", 50), a.optString("stream", "media")))
+                "media_control" -> done(SysControls.mediaAction(ctx, a.optString("action", "play_pause")))
+                "toggle_dnd" -> done(SysControls.toggleDnd(ctx, a.optBoolean("on", true)))
+                "open_settings_panel" -> done(SysControls.openPanel(ctx, a.optString("panel", "wifi")))
+                "device_status" -> done(SysControls.quickSummary(ctx))
+                "translate_text" -> {
+                    val tr = Translator.translate(a.optString("text"), a.optString("target_lang", "English"))
+                    if (a.optBoolean("speak", false)) Translator.speak(ctx, tr, a.optString("target_lang", "English"))
+                    done(tr)
+                }
+                "read_clipboard" -> done(OcrTools.processClipboard(ctx, a.optString("mode", "read")))
+                "call_contact" -> done(CallHelper.dial(ctx, a.optString("target")))
+                "sms_draft" -> done(CallHelper.smsDraft(ctx, a.optString("target"), a.optString("message")))
+                "search_contacts" -> done(CallHelper.searchText(ctx, a.optString("query")))
+                "add_expense" -> done(Tracker.addExpense(a.optDouble("amount", 0.0), a.optString("category", "Other"), a.optString("note")))
+                "expense_summary" -> done(Tracker.expenseSummary())
+                "add_habit" -> done(Tracker.addHabit(a.optString("name")))
+                "complete_habit" -> done(Tracker.completeHabitByName(a.optString("name")))
+                "habits_summary" -> done(Tracker.habitsSummary())
+                "run_routine" -> done(Routines.runByName(ctx, a.optString("name")))
+                "list_routines" -> done(Routines.listText())
+                "toggle_bubble" -> {
+                    val on = a.optBoolean("on", true)
+                    if (on) done(FloatingBubbleService.start(ctx))
+                    else { FloatingBubbleService.stop(ctx); done("Floating Quick Bubble band ho gaya.") }
+                }
                 else -> done("unknown function")
             }
         } catch (e: Exception) { done("error: ${e.message}") }

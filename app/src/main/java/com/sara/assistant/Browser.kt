@@ -270,8 +270,12 @@ object WebAgent {
             }
 
             override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean {
-                ActivityLog.error("Browser engine band hua (crash=${d.didCrash()}). ULTRON dobara kholo.")
+                ActivityLog.error("Browser engine band hua (crash=${d.didCrash()}). Dobara kholne par refresh hoga.")
                 note("Browser engine band hua")
+                loading = false
+                try { (v.parent as? ViewGroup)?.removeView(v) } catch (_: Throwable) { }
+                if (web === v) web = null
+                try { v.destroy() } catch (_: Throwable) { }
                 return true
             }
         }
@@ -725,10 +729,10 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
             place(prog, 0, tb, width, dp(2.5f))
             val left = listOf("back", "fwd", "reload", "home")
             var x = m
-            for (id in left) { place(spots[id]!!, x, m, bw, tb - m * 2); x += bw + m }
+            for (id in left) { spots[id]?.let { place(it, x, m, bw, tb - m * 2) }; x += bw + m }
             val right = listOf("w_close", "dl", "star", "go")
             var rx = width - m
-            for (id in right) { rx -= bw; place(spots[id]!!, rx, m, bw, tb - m * 2); rx -= m }
+            for (id in right) { rx -= bw; spots[id]?.let { place(it, rx, m, bw, tb - m * 2) }; rx -= m }
             place(urlBox, x + m, m, (rx - x - m).coerceAtLeast(dp(80f)), tb - m * 2)
             for ((id, v) in spots) {
                 val visible = id in left || id in right

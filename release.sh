@@ -3,7 +3,8 @@
 # Usage: bash release.sh "kya badla"      (pehle app/build.gradle.kts mein versionName/versionCode barhao)
 set -e
 cd "$(dirname "$0")"
-VER="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+VER="$(sed -n 's/.*versionName = ciVersionName ?: "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+[ -n "$VER" ] || VER="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
 NOTES="${1:-ULTRON v$VER}"
 [ -n "$VER" ] || { echo "versionName nahi mila"; exit 1; }
 if gh release view "v$VER" >/dev/null 2>&1; then

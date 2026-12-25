@@ -25,9 +25,30 @@ class UltronDashboardView(
     context: Context,
     private val onAction: (String) -> Unit
 ) : View(context) {
-    private val artwork: Bitmap? = try {
-        BitmapFactory.decodeResource(resources, R.drawable.ultron_dashboard)
-    } catch (_: Throwable) { null }
+    companion object {
+        @Volatile private var cachedArtwork: Bitmap? = null
+        @Volatile private var loadingArtwork = false
+    }
+
+    private var artwork: Bitmap? = cachedArtwork
+
+    init {
+        if (artwork == null && !loadingArtwork) {
+            loadingArtwork = true
+            val appCtx = context.applicationContext
+            Thread {
+                val bmp = try {
+                    BitmapFactory.decodeResource(appCtx.resources, R.drawable.ultron_dashboard)
+                } catch (_: Throwable) { null }
+                cachedArtwork = bmp
+                loadingArtwork = false
+                post {
+                    artwork = bmp
+                    invalidate()
+                }
+            }.start()
+        }
+    }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -55,7 +76,7 @@ class UltronDashboardView(
     private var micPressed = false
     private var ampSm = 0f
     private var statsAt = 0L
-    private var ramText = ""
+    @Volatile private var ramText = ""
     private val version = try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" } catch (_: Throwable) { "" }
 
     private data class Hit(val left: Float, val top: Float, val right: Float, val bottom: Float, val action: String)
@@ -91,7 +112,7 @@ class UltronDashboardView(
         ampSm += (amp - ampSm) * (if (amp > ampSm) 0.5f else 0.14f)
         val live = Store.b("anim", true)
         val u = unit()
-        val image = artwork
+        val image = artwork ?: cachedArtwork?.also { artwork = it }
         if (image != null && !image.isRecycled && width > 0 && height > 0) {
             dst.set(0f, 0f, width.toFloat(), height.toFloat())
             canvas.drawBitmap(image, null, dst, paint)
@@ -109,13 +130,14 @@ class UltronDashboardView(
         }
         drawAgentStatus(canvas, t, u)
         drawVoiceState(canvas, t, u, live)
-        if (live || Brain.active || micPressed || WebAgent.busy()) postInvalidateDelayed(33L)
+        val nextMs = if (Brain.active || micPressed || WebAgent.busy()) 33L else 48L
+        if (live || Brain.active || micPressed || WebAgent.busy()) postInvalidateDelayed(nextMs)
     }
 
     // ------------------------------------------------------------------ AIRA hologram
     // Chehra nahi: na aankhein, na honth. Sirf baal hawa mein dheere dheere behte hain.
-    private val meshW = 36
-    private val meshH = 34
+    private val meshW = 16
+    private val meshH = 14
     private val verts = FloatArray((meshW + 1) * (meshH + 1) * 2)
     private val srcRect = android.graphics.Rect(340, 110, 844, 640)
     private var hair: Bitmap? = null
@@ -130,8 +152,13 @@ class UltronDashboardView(
     private fun drawHair(c: Canvas, image: Bitmap, t: Float, u: Float) {
         val bx = image.width / 1536f
         val by = image.height / 864f
-        val part = hair ?: Bitmap.createBitmap(image, (srcRect.left * bx).toInt(), (srcRect.top * by).toInt(),
-            (srcRect.width() * bx).toInt(), (srcRect.height() * by).toInt()).also { hair = it }
+        val part = hair ?: try {
+            val left = (srcRect.left * bx).toInt().coerceIn(0, (image.width - 1).coerceAtLeast(0))
+            val top = (srcRect.top * by).toInt().coerceIn(0, (image.height - 1).coerceAtLeast(0))
+            val cw = (srcRect.width() * bx).toInt().coerceIn(1, (image.width - left).coerceAtLeast(1))
+            val ch = (srcRect.height() * by).toInt().coerceIn(1, (image.height - top).coerceAtLeast(1))
+            Bitmap.createBitmap(image, left, top, cw, ch).also { hair = it }
+        } catch (_: Throwable) { return }
         var k = 0
         for (j in 0..meshH) {
             val y = srcRect.top + srcRect.height() * j / meshH.toFloat()
@@ -168,12 +195,17 @@ class UltronDashboardView(
         val now = System.currentTimeMillis()
         if (now - statsAt > 5000L) {
             statsAt = now
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            val m = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-            ramText = "${100 - (m.availMem * 100 / m.totalMem.coerceAtLeast(1L))}%"
+            val appCtx = context.applicationContext
+            Thread {
+                val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                if (am != null) {
+                    val m = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+                    ramText = "${100 - (m.availMem * 100 / m.totalMem.coerceAtLeast(1L))}%"
+                }
+            }.start()
         }
         pill(c, 789f, 862f, "v$version", u)
-        pill(c, 1108f, 1175f, ramText, u)
+        pill(c, 1108f, 1175f, ramText.ifBlank { "--" }, u)
     }
 
     private fun pill(c: Canvas, l: Float, r: Float, text: String, u: Float) {

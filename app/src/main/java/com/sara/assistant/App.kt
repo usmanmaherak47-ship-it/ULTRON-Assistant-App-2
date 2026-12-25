@@ -22,7 +22,7 @@ class App : Application() {
         super.onCreate()
         CrashLog.init(this)
         CrashLog.crumb("app start")
-        try { CrashLog.capturePreviousExit(this) } catch (_: Throwable) { }
+        Thread { try { CrashLog.capturePreviousExit(this) } catch (_: Throwable) { } }.start()
 
         val old = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

@@ -76,6 +76,8 @@ class MainActivity : Activity(), Brain.UI {
     private var ringAnim: ObjectAnimator? = null
     private var viewIdx = -1
     private var recallQ = ""
+    private var ocrMode = "ocr"
+    private var ocrResult = ""
     private var taskViewId = 0L
     private var micHolder: FrameLayout? = null
     private val pageByScreen = HashMap<String, Int>()
@@ -93,7 +95,15 @@ class MainActivity : Activity(), Brain.UI {
         Tile("bolt", "AI Interaction", "Advanced controls", "interaction"),
         Tile("play", "Auto Tasks", "Phone khud kaam kare", "tasks"),
         Tile("search", "Recall", "Purani baat dhoondo", "recall"),
-        Tile("sparkle", "Code Studio", "Badi website, admin, app", "sites"))
+        Tile("sparkle", "Code Studio", "Badi website, admin, app", "sites"),
+        Tile("bell", "Alarms & Reminders", "Alarm, timer & yaad", "reminders"),
+        Tile("sliders", "System Controls", "Vol, DND, Wi-Fi & media", "syscontrols"),
+        Tile("globe", "Translator", "Live translation + TTS", "translator"),
+        Tile("chat", "Calls & Contacts", "Dial & SMS drafts", "calls"),
+        Tile("star", "Expense & Habits", "Daily kharche & streaks", "tracker"),
+        Tile("bolt", "Voice Routines", "One-tap smart macros", "routines"),
+        Tile("camera", "OCR & Clipboard", "Scan photo text & copy", "ocr"),
+        Tile("grid", "Widget & Bubble", "Quick mic from anywhere", "quickhub"))
 
     private val voices = listOf("Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe",
         "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi",
@@ -260,6 +270,14 @@ class MainActivity : Activity(), Brain.UI {
         "privinfo" -> "Kab kya dekhti hai"
         "taskview" -> "Task Details"
         "recall" -> "Recall"
+        "reminders" -> "Alarms & Reminders"
+        "syscontrols" -> "System Controls"
+        "translator" -> "Translator"
+        "calls" -> "Calls & Contacts"
+        "tracker" -> "Expense & Habits"
+        "routines" -> "Voice Routines"
+        "ocr" -> "OCR & Clipboard"
+        "quickhub" -> "Widget & Bubble"
         else -> ""
     }
 
@@ -311,19 +329,36 @@ class MainActivity : Activity(), Brain.UI {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         // Build and attach the root view before applying fullscreen flags. On some Android
         // builds, the Window convenience getter requires a DecorView that does not exist yet.
-        render()
+        render(anim = false)
         applyImmersiveMode()
-        askPerms()
-        showCrash()
-        Updater.autoCheck(this)
+        hd.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            askPerms()
+            showCrash()
+            Updater.autoCheck(this)
+        }, 350)
         Thread { try { Backup.autoIfDue(applicationContext) } catch (_: Throwable) { } }.start()
+        if (intent?.getBooleanExtra(FloatingBubbleService.EXTRA_START_VOICE, false) == true) {
+            hd.postDelayed({ if (!isFinishing && !isDestroyed && !Brain.active) power() }, 650)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent?.getBooleanExtra(FloatingBubbleService.EXTRA_START_VOICE, false) == true) {
+            tab("home")
+            hd.postDelayed({ if (!isFinishing && !isDestroyed && !Brain.active) power() }, 250)
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
         applyImmersiveMode()
-        if (cur == "perms" || cur == "settings" || cur == "wa" || cur == "termux" || cur == "unlock" || cur == "set_phone") render(false)
+        if (cur in setOf("perms", "settings", "wa", "termux", "unlock", "set_phone", "syscontrols", "calls", "quickhub")) render(false)
     }
 
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); applyImmersiveMode(); render(false) }
@@ -386,6 +421,7 @@ class MainActivity : Activity(), Brain.UI {
         if (Brain.ui === this) Brain.ui = null
         ActivityLog.listener = null
         try { WebAgent.release(applicationContext) } catch (_: Throwable) { }
+        try { Translator.release() } catch (_: Throwable) { }
         super.onDestroy()
     }
     override fun onBackPressed() { back() }
@@ -398,7 +434,7 @@ class MainActivity : Activity(), Brain.UI {
     }
 
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
-        if (cur == "perms" || cur == "wa" || cur == "termux" || cur == "unlock") render(false)
+        if (cur in setOf("perms", "wa", "termux", "unlock", "calls")) render(false)
     }
 
     override fun onActivityResult(rq: Int, rs: Int, d: Intent?) {
@@ -412,7 +448,7 @@ class MainActivity : Activity(), Brain.UI {
                 contentResolver.openInputStream(u).use { ins ->
                     val bm = BitmapFactory.decodeStream(ins, null, o) ?: throw IllegalStateException("Image decode failed")
                     val scale = minOf(1f, 1400f / maxOf(bm.width, bm.height))
-                    val resized = if (scale < 1f) Bitmap.createScaledBitmap(bm, (bm.width * scale).toInt(), (bm.height * scale).toInt(), true) else bm
+                    val resized = if (scale < 1f) Bitmap.createScaledBitmap(bm, (bm.width * scale).toInt().coerceAtLeast(1), (bm.height * scale).toInt().coerceAtLeast(1), true) else bm
                     saved.outputStream().use { os -> resized.compress(Bitmap.CompressFormat.JPEG, 90, os) }
                 }
                 Chars.select(saved.name)
@@ -435,6 +471,15 @@ class MainActivity : Activity(), Brain.UI {
                 Brain.sendImage(this, bm)
                 toast("Tasveer ULTRON ko bhej di. Ab sawal pooch sakte ho.")
             } catch (_: Exception) { toast("Tasveer process nahi hui") }
+        } else if (rq == 23 && rs == RESULT_OK && u != null) {
+            ocrResult = "Image scan ho rahi hai..."
+            render(false)
+            val mode = ocrMode
+            Thread {
+                val bmp = OcrTools.decodeUri(applicationContext, u)
+                val out = if (bmp == null) "Image open nahi ho saki." else OcrTools.scanBitmap(bmp, mode)
+                hd.post { ocrResult = out; if (cur == "ocr" && !isFinishing && !isDestroyed) render(false) }
+            }.start()
         }
     }
 
@@ -470,7 +515,7 @@ class MainActivity : Activity(), Brain.UI {
     // ---------------- Brain.UI ----------------
     override fun changed() { hd.post { if (cur == "chat") refreshChat() } }
     override fun state() { hd.post {
-        if (cur != "home" || isFinishing) return@post
+        if (cur != "home" || isFinishing || isDestroyed) return@post
         val h = micHolder
         if (h == null) { render(false); return@post }
         // poori screen dobara nahi banate (isse flash hota tha): sirf mic button badalta hai
@@ -479,10 +524,10 @@ class MainActivity : Activity(), Brain.UI {
         h.addView(micButton(), FrameLayout.LayoutParams(-1, -1))
     } }
     override fun status(t: String) { hd.post {
-        if (!isFinishing && t != "Ready" && !t.startsWith("Kaam:") && t.isNotBlank()) toast(t)
+        if (!isFinishing && !isDestroyed && t != "Ready" && !t.startsWith("Kaam:") && t.isNotBlank()) toast(t)
     } }
     override fun pulse() {}
-    override fun showBrowser() { hd.post { if (!isFinishing && cur != "home") { stack.clear(); cur = "home"; render(false) } } }
+    override fun showBrowser() { hd.post { if (!isFinishing && !isDestroyed && cur != "home") { stack.clear(); cur = "home"; render(false) } } }
 
     private fun dashboardAction(action: String) {
         when (action) {
@@ -600,8 +645,18 @@ class MainActivity : Activity(), Brain.UI {
         val root = FrameLayout(this).apply { background = bgDrawable() }
         if (cur == "home") {
             root.addView(UltronDashboardView(this) { dashboardAction(it) }, FrameLayout.LayoutParams(-1, -1))
-            try { root.addView(BrowserOverlay(this), FrameLayout.LayoutParams(-1, -1)) }
-            catch (t: Throwable) { CrashLog.crumb("BrowserOverlay failed: ${t.message}"); toast("Browser panel shuru nahi hua: ${t.message}") }
+            val insertIdx = root.childCount
+            val delay = if (WebAgent.web != null) 0L else 180L
+            root.postDelayed({
+                if (isFinishing || isDestroyed || cur != "home" || !root.isAttachedToWindow) return@postDelayed
+                try {
+                    val overlay = BrowserOverlay(this)
+                    root.addView(overlay, minOf(insertIdx, root.childCount), FrameLayout.LayoutParams(-1, -1))
+                } catch (t: Throwable) {
+                    CrashLog.crumb("BrowserOverlay failed: ${t.message}")
+                    toast("Browser panel shuru nahi hua: ${t.message}")
+                }
+            }, delay)
         } else {
             root.addView(AmbientView(this), FrameLayout.LayoutParams(-1, -1))
             val col = lin().apply { fitsSystemWindows = false; clipToPadding = false }
@@ -698,6 +753,24 @@ class MainActivity : Activity(), Brain.UI {
         "privinfo" -> privInfo()
         "taskview" -> taskView()
         "recall" -> recallScreen()
+        "reminders" -> FeatureScreens.remindersScreen(this) { render(false) }
+        "syscontrols" -> FeatureScreens.sysControlsScreen(this) { render(false) }
+        "translator" -> FeatureScreens.translatorScreen(this) { render(false) }
+        "calls" -> FeatureScreens.callsScreen(this)
+        "tracker" -> FeatureScreens.trackerScreen(this) { render(false) }
+        "routines" -> FeatureScreens.routinesScreen(this) { render(false) }
+        "ocr" -> FeatureScreens.ocrScreen(this, { mode ->
+            ocrMode = mode
+            try {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(pick, 23)
+            } catch (_: Throwable) { toast("Photo picker nahi khul saka") }
+        }, ocrResult)
+        "quickhub" -> FeatureScreens.quickHubScreen(this) { render(false) }
         else -> home()
     }
 
@@ -2032,16 +2105,16 @@ class MainActivity : Activity(), Brain.UI {
     private fun ver(): String = Updater.currentVersion(this)
 
     private fun askRepo(after: () -> Unit = {}) {
-        ask("GitHub repo (owner/naam, jaise: ali/ULTRON)", Store.s("gh_repo")) {
-            val v = it.trim().removePrefix("https://github.com/").removeSuffix("/").removeSuffix(".git")
-            if (Updater.validRepo(v)) { Store.put("gh_repo", v); toast("Repo save: $v"); after() }
+        ask("GitHub repo (owner/naam, khali = default)", Store.s("gh_repo").ifBlank { Updater.DEFAULT_REPO }) {
+            val v = it.trim().removePrefix("https://github.com/").removePrefix("http://github.com/").removeSuffix("/").removeSuffix(".git")
+            if (v.isBlank()) { Store.put("gh_repo", ""); toast("Default repo: ${Updater.DEFAULT_REPO}"); after() }
+            else if (Updater.validRepo(v)) { Store.put("gh_repo", v); toast("Repo save: $v"); after() }
             else toast("Format galat hai. Aisa likho: owner/ULTRON")
         }
     }
 
     private fun checkUpdate() {
-        if (!Updater.validRepo()) { askRepo { render(false); Updater.check(this, true) }; return }
-        Updater.check(this, true)
+        Updater.check(this, true) { if (!isFinishing && !isDestroyed) render(false) }
     }
 
     private fun unlockScreen(): View = rowsView(listOf(
@@ -2907,17 +2980,19 @@ class MainActivity : Activity(), Brain.UI {
         val head = lin().apply { gravity = Gravity.CENTER_HORIZONTAL }
         head.put(LogoBox(), dp(84), dp(84), t = 6, b = 8)
         head.put(tv("${name()} AI Assistant", 18f, Th.text, true).apply { gravity = Gravity.CENTER })
-        head.put(tv("Version ${ver()}", 12f, Th.mut).apply { gravity = Gravity.CENTER }, b = 6)
+        val code = Updater.currentVersionCode(this)
+        head.put(tv("Version ${ver()} (build $code)", 12f, Th.mut).apply { gravity = Gravity.CENTER }, b = 6)
         return rowsView(listOf(
-            Row("sparkle", "Check for Updates", if (Updater.validRepo()) "GitHub: ${Updater.repo()}" else "Repo set nahi", act = { checkUpdate() }),
-            Row("gear", "GitHub repo badlo", Store.s("gh_repo").ifBlank { "owner/ULTRON" }, act = { askRepo { render(false) } }),
-            Row("clock", "Auto update check", "App kholte hi naya version dhoondo", sw = Store.b("autoupd", true), onSw = { Store.put("autoupd", it) }),
+            Row("sparkle", "Check for Updates", Updater.lastCheckSummary(), act = { checkUpdate() }),
+            Row("globe", "GitHub Releases kholo", Updater.repo(), act = { Updater.openReleasesPage(this) }),
+            Row("gear", "GitHub repo badlo", Updater.repo(), act = { askRepo { render(false) } }),
+            Row("clock", "Auto update check", "Har push par GitHub Release banegi; app kholte hi check", sw = Store.b("autoupd", true), onSw = { Store.put("autoupd", it) }),
             Row("user", "Banane wala", "Usman (ULTRON ke creator)"),
-            Row("info", "Version", "${ver()} | 5 baar tap = Advanced", act = {
+            Row("info", "Version", "${ver()} (build $code) | 5 baar tap = Advanced", act = {
                 verTaps++
                 if (verTaps >= 5) { verTaps = 0; go("advanced") } else if (verTaps >= 3) toast("${5 - verTaps} baar aur")
             }),
-            Row("bolt", "ULTRON ke features", "Auto Tasks, Recall, logo/banner, Documents, Android lock security, Termux approval, WhatsApp assistant (approval/delay/limit), AI apps, screen read/type/scroll/click, browser aur memory")), head)
+            Row("bolt", "ULTRON ke features", "Auto GitHub OTA Updates, Alarms/Reminders, System Controls, Translator, Call Helper, Tracker, Routines, OCR, Widget/Bubble, Auto Tasks, Recall, Documents, Termux, Browser & Memory")), head)
     }
 
     private fun LogoBox(): View = ImageView(this).apply {

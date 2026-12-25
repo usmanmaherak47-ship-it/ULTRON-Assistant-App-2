@@ -66,11 +66,13 @@ object Img {
     }
 
     private fun fitCrop(src: Bitmap, w: Int, h: Int): Bitmap {
-        val scale = maxOf(w.toFloat() / src.width, h.toFloat() / src.height)
-        val sw = (src.width * scale).toInt()
-        val sh = (src.height * scale).toInt()
+        val scale = maxOf(w.toFloat() / src.width.coerceAtLeast(1), h.toFloat() / src.height.coerceAtLeast(1))
+        val sw = maxOf(w, (src.width * scale).toInt())
+        val sh = maxOf(h, (src.height * scale).toInt())
         val scaled = Bitmap.createScaledBitmap(src, sw, sh, true)
-        return Bitmap.createBitmap(scaled, (sw - w) / 2, (sh - h) / 2, w, h)
+        val x = ((sw - w) / 2).coerceIn(0, (scaled.width - w).coerceAtLeast(0))
+        val y = ((sh - h) / 2).coerceIn(0, (scaled.height - h).coerceAtLeast(0))
+        return Bitmap.createBitmap(scaled, x, y, minOf(w, scaled.width - x), minOf(h, scaled.height - y))
     }
 
     /** Khud draw: gradient + chamakte circles + naam. */
@@ -141,7 +143,8 @@ object Img {
                 cv.put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                 cv.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ULTRON")
                 val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv) ?: throw IllegalStateException("MediaStore insert fail")
-                ctx.contentResolver.openOutputStream(uri).use { os -> bmp.compress(Bitmap.CompressFormat.PNG, 100, os!!) }
+                val os = ctx.contentResolver.openOutputStream(uri) ?: throw IllegalStateException("MediaStore stream null")
+                os.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 return "Pictures/ULTRON/$fname"
             }
             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "ULTRON").apply { mkdirs() }

@@ -40,8 +40,14 @@ class TaskService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("sara_taskrun", "ULTRON task chal raha hai", NotificationManager.IMPORTANCE_LOW))
         val n = build(Tasks.current?.goal?.take(60) ?: Coder.current?.name?.ifBlank { null } ?: "chal raha hai", "Shuru ho raha hai...")
-        if (Build.VERSION.SDK_INT >= 29) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        else startForeground(2, n)
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            else startForeground(2, n)
+        } catch (e: Throwable) {
+            Brain.logd("TaskService startForeground failed: ${e.message}")
+            stopSelf()
+            return
+        }
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wl = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "sara:task").apply {

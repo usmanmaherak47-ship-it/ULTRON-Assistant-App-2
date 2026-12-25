@@ -126,7 +126,7 @@ object Termux {
             i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false)
             i.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
             i.putExtra("com.termux.RUN_COMMAND_COMMAND_LABEL", "ULTRON")
-            try { ctx.startForegroundService(i) } catch (e: Exception) { ctx.startService(i) }
+            try { ctx.startForegroundService(i) } catch (_: Exception) { ctx.startService(i) }
         } catch (e: Exception) {
             val m = "Termux ko command nahi bhej saki: ${e.message}"
             addLog(cmd, m)
@@ -153,7 +153,7 @@ object Termux {
             i.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
             i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
             i.putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", back)
-            try { ctx.startForegroundService(i) } catch (e: Exception) { ctx.startService(i) }
+            try { ctx.startForegroundService(i) } catch (_: Exception) { ctx.startService(i) }
         } catch (e: Exception) {
             results.remove(id)
             val m = "Termux ko command nahi bhej saki: ${e.message}. Termux mein allow-external-apps=true set karo aur permission do."

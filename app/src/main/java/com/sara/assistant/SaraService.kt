@@ -48,8 +48,18 @@ class SaraService : Service() {
         val n = Notification.Builder(this, "sara").setContentTitle("ULTRON background mein active hai")
             .setContentText("Tap karke app kholo").setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(pi).addAction(android.R.drawable.ic_media_pause, "Band karo", stop).build()
-        if (Build.VERSION.SDK_INT >= 30) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        else startForeground(1, n)
+        val hasMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        try {
+            if (Build.VERSION.SDK_INT >= 30 && hasMic) {
+                startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(1, n)
+            }
+        } catch (e: Throwable) {
+            Brain.logd("SaraService startForeground failed: ${e.message}")
+            stopSelf()
+            return
+        }
         try {
             val pm = getSystemService(POWER_SERVICE) as PowerManager
             wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sara:live").apply {
