@@ -301,8 +301,44 @@ object WebAgent {
             } catch (_: Throwable) { note("Download nahi ho saka") }
         }
         web = w
-        w.loadUrl(HOME)
+        // Load a tiny zero-network placeholder until the user or agent opens a URL, saving ~60-120 MB on launch.
+        w.loadDataWithBaseURL(null, "<html><body style='margin:0;background:#080204;color:#ff8a95;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;font-size:14px'><div><b style='color:#ff2d42'>ULTRON Browser</b><br><span style='color:#a89094;font-size:12px'>Tap Home, YouTube, ChatGPT or search</span></div></body></html>", "text/html", "utf-8", null)
         return w
+    }
+
+    fun pause() {
+        main.post {
+            web?.let {
+                try { it.onPause(); it.pauseTimers() } catch (_: Throwable) { }
+            }
+        }
+    }
+
+    fun resume() {
+        main.post {
+            web?.let {
+                try { it.onResume(); it.resumeTimers() } catch (_: Throwable) { }
+            }
+        }
+    }
+
+    fun trimMemory(level: Int) {
+        main.post {
+            val w = web ?: return@post
+            try {
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+                    w.clearCache(false)
+                }
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE &&
+                    w.windowVisibility != View.VISIBLE && !loading && !Brain.active) {
+                    (w.parent as? ViewGroup)?.removeView(w)
+                    web = null
+                    w.stopLoading()
+                    w.destroy()
+                    CrashLog.crumb("webview released (trim=$level)")
+                }
+            } catch (_: Throwable) { }
+        }
     }
 
     /** Activity band hone par WebView ko activity se alag kar do (leak nahi). */

@@ -39,11 +39,17 @@ class App : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) CrashLog.crumb("memory warning level=$level")
+        try { WebAgent.trimMemory(level) } catch (_: Throwable) { }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            UltronDashboardView.releaseCache()
+        }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
         CrashLog.crumb("onLowMemory")
+        try { WebAgent.trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE) } catch (_: Throwable) { }
+        UltronDashboardView.releaseCache()
     }
 }
 
@@ -144,6 +150,8 @@ object CrashLog {
         val whenText = fmt.format(Date(latest.timestamp))
         prefs.edit().putString("last_summary", "$whenText - ${reasonName(latest.reason)}").apply()
         if (!realCrash && !systemKill) return
+        // Normal cached background eviction (importance >= 400) on 3-4 GB devices is expected OS behavior, not a crash popup.
+        if (!realCrash && latest.importance >= 400) return
 
         val trace = if (!realCrash) "" else try {
             val input = latest.traceInputStream

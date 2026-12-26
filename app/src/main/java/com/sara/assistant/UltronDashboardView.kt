@@ -28,6 +28,10 @@ class UltronDashboardView(
     companion object {
         @Volatile private var cachedArtwork: Bitmap? = null
         @Volatile private var loadingArtwork = false
+
+        fun releaseCache() {
+            cachedArtwork = null
+        }
     }
 
     private var artwork: Bitmap? = cachedArtwork
@@ -130,8 +134,20 @@ class UltronDashboardView(
         }
         drawAgentStatus(canvas, t, u)
         drawVoiceState(canvas, t, u, live)
-        val nextMs = if (Brain.active || micPressed || WebAgent.busy()) 33L else 48L
-        if (live || Brain.active || micPressed || WebAgent.busy()) postInvalidateDelayed(nextMs)
+        val nextMs = if (Brain.active || micPressed || WebAgent.busy()) 33L else 55L
+        if (isAttachedToWindow && windowVisibility == VISIBLE && (live || Brain.active || micPressed || WebAgent.busy())) {
+            postInvalidateDelayed(nextMs)
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        hair = null
+        super.onDetachedFromWindow()
     }
 
     // ------------------------------------------------------------------ AIRA hologram

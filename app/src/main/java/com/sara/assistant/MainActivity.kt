@@ -354,11 +354,18 @@ class MainActivity : Activity(), Brain.UI {
 
     override fun onResume() {
         super.onResume()
+        WebAgent.resume()
         if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
         applyImmersiveMode()
-        if (cur in setOf("perms", "settings", "wa", "termux", "unlock", "set_phone", "syscontrols", "calls", "quickhub")) render(false)
+        if (cur in setOf("perms", "settings", "wa", "termux", "unlock", "set_phone", "syscontrols", "calls", "quickhub") ||
+            (cur == "home" && WebAgent.web == null)) render(false)
+    }
+
+    override fun onPause() {
+        WebAgent.pause()
+        super.onPause()
     }
 
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); applyImmersiveMode(); render(false) }
