@@ -1,25 +1,41 @@
-name: Build & Release APK
+name: Build, Verify & Release Beta APK
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - feature/muse-mind-phase1
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
+    inputs:
+      release_notes:
+        description: Optional release notes for this beta build
+        required: false
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-apk-${{ github.ref }}
+  group: ultron-ci-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  EXPECTED_PACKAGE_ID: com.sara.assistant
+  # Verified SHA-256 certificate digest of the currently published v1.0.13 & v1.0.10 APKs.
+  # Override via GitHub Actions Secret EXPECTED_CERT_SHA256 only after explicit owner approval.
+  DEFAULT_EXPECTED_CERT_SHA256: a6ab921375ad861a56986dae391982548c584976776a6b26ad8616e810c3a45b
+
 jobs:
-  build-and-release:
+  checks:
+    name: Unit Tests & Lint Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 10
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -27,101 +43,311 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0"
+
+      - name: Remove Termux-only override (runner only)
+        run: sed -i '/aapt2FromMavenOverride/d' gradle.properties || true
+
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Remove Termux-only override if present
-        run: sed -i '/aapt2FromMavenOverride/d' gradle.properties || true
+      - name: Run unit tests (testDebugUnitTest)
+        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
 
-      - name: Compute automatic version
-        id: ver
-        run: |
-          BASE_NAME="$(sed -n 's/.*versionName = ciVersionName ?: "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
-          if [ -z "$BASE_NAME" ]; then
-            BASE_NAME="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
-          fi
-          BASE_CODE="$(sed -n 's/.*versionCode = ciVersionCode ?: \([0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
-          if [ -z "$BASE_CODE" ]; then
-            BASE_CODE="$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
-          fi
-          BASE_NAME="${BASE_NAME:-1.0.14}"
-          BASE_CODE="${BASE_CODE:-26}"
-          RUN_NUM="${{ github.run_number }}"
-          NEW_NAME="${BASE_NAME}.${RUN_NUM}"
-          NEW_CODE=$((BASE_CODE + RUN_NUM))
-          TAG="v${NEW_NAME}"
-          echo "name=${NEW_NAME}" >> "$GITHUB_OUTPUT"
-          echo "code=${NEW_CODE}" >> "$GITHUB_OUTPUT"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Building ULTRON ${TAG} (versionCode=${NEW_CODE})"
+      - name: Run Android lint (lintDebug)
+        run: gradle :app:lintDebug --no-daemon --stacktrace
 
-      - name: Restore consistent signing keystore
-        env:
-          KS: ${{ secrets.DEBUG_KEYSTORE_B64 }}
-        run: |
-          mkdir -p ~/.android
-          if [ -n "$KS" ]; then
-            echo "Using DEBUG_KEYSTORE_B64 secret for signing"
-            echo "$KS" | tr -d '\r\n' | base64 -d > debug.keystore
-            cp debug.keystore ~/.android/debug.keystore
-          elif [ -f debug.keystore ]; then
-            echo "Using existing debug.keystore"
-            cp debug.keystore ~/.android/debug.keystore
-          elif [ -f debug.keystore.base64 ]; then
-            echo "Using debug.keystore.base64 fallback for signing"
-            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
-            cp debug.keystore ~/.android/debug.keystore
-          else
-            echo "::warning::No DEBUG_KEYSTORE_B64 secret found. Generating temporary debug.keystore; set DEBUG_KEYSTORE_B64 in GitHub Secrets so future OTA updates keep the same signature."
-            keytool -genkeypair -v -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            cp debug.keystore ~/.android/debug.keystore
-          fi
-
-      - name: Build Debug APK
-        run: |
-          gradle assembleDebug --no-daemon \
-            -PappVersionCode=${{ steps.ver.outputs.code }} \
-            -PappVersionName=${{ steps.ver.outputs.name }}
-
-      - name: Prepare APK and release notes
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk ULTRON.apk
-          ls -lh ULTRON.apk
-          {
-            echo "ULTRON Automatic Build (${{ steps.ver.outputs.tag }}, code ${{ steps.ver.outputs.code }})"
-            echo ""
-            echo "Recent changes:"
-            git log -n 5 --no-merges --pretty=format:"- %s (%h)" || true
-            echo ""
-            echo ""
-            echo "Update inside ULTRON app: Settings > About > Check for Updates"
-          } > release_notes.txt
-
-      - name: Upload APK workflow artifact
+      - name: Upload unit test reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ULTRON-${{ steps.ver.outputs.tag }}
-          path: ULTRON.apk
+          name: unit-test-reports-${{ github.run_number }}
+          path: |
+            app/build/reports/tests/testDebugUnitTest
+            app/build/test-results/testDebugUnitTest
+          if-no-files-found: warn
+          retention-days: 14
 
-      - name: Publish GitHub Release for in-app OTA updater
+      - name: Upload lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-reports-${{ github.run_number }}
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  build-and-release-beta:
+    name: Sign, Verify & Publish Beta Release
+    needs: checks
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0"
+
+      - name: Remove Termux-only override (runner only)
+        run: sed -i '/aapt2FromMavenOverride/d' gradle.properties || true
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Restore & verify signing keystore (STRICT - no replacement key)
+        id: sign
+        env:
+          RELEASE_KS_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          DEBUG_KS_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+          RELEASE_KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          EXPECTED_CERT_SECRET: ${{ secrets.EXPECTED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          KS_PATH="${RUNNER_TEMP}/ultron-signing.keystore"
+
+          if [ -n "${RELEASE_KS_B64}" ]; then
+            echo "Using RELEASE_KEYSTORE_B64 from GitHub Actions Secrets."
+            printf '%s' "${RELEASE_KS_B64}" | tr -d '\r\n' | base64 -d > "${KS_PATH}"
+            KS_PASS="${RELEASE_KS_PASS:-}"
+            KEY_ALIAS="${RELEASE_ALIAS:-}"
+            KEY_PASS="${RELEASE_KEY_PASS:-${KS_PASS}}"
+            if [ -z "${KS_PASS}" ] || [ -z "${KEY_ALIAS}" ] || [ -z "${KEY_PASS}" ]; then
+              echo "::error::RELEASE_KEYSTORE_B64 is set, but RELEASE_KEYSTORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD secrets are missing."
+              exit 1
+            fi
+          elif [ -n "${DEBUG_KS_B64}" ]; then
+            echo "Using DEBUG_KEYSTORE_B64 from GitHub Actions Secrets."
+            printf '%s' "${DEBUG_KS_B64}" | tr -d '\r\n' | base64 -d > "${KS_PATH}"
+            KS_PASS="${RELEASE_KS_PASS:-android}"
+            KEY_ALIAS="${RELEASE_ALIAS:-androiddebugkey}"
+            KEY_PASS="${RELEASE_KEY_PASS:-android}"
+          else
+            echo "::error::BLOCKER: Missing signing keystore secret (RELEASE_KEYSTORE_B64 or DEBUG_KEYSTORE_B64). Refusing to generate a replacement key or publish an unusable APK."
+            exit 1
+          fi
+
+          # Extract SHA-256 certificate fingerprint and verify compatibility with installed v1.0.13 app.
+          CERT_RAW="$(keytool -list -v -keystore "${KS_PATH}" -storepass "${KS_PASS}" -alias "${KEY_ALIAS}" | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//')"
+          CERT_SHA="$(printf '%s' "${CERT_RAW}" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED="$(printf '%s' "${EXPECTED_CERT_SECRET:-${DEFAULT_EXPECTED_CERT_SHA256}}" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+
+          if [ -z "${CERT_SHA}" ]; then
+            echo "::error::BLOCKER: Could not read SHA-256 certificate fingerprint from signing keystore."
+            exit 1
+          fi
+
+          echo "Keystore cert SHA-256: ${CERT_SHA}"
+          if [ "${CERT_SHA}" != "${EXPECTED}" ]; then
+            echo "::error::BLOCKER: Signing certificate mismatch! Keystore SHA-256 (${CERT_SHA}) does not match expected installed app certificate (${EXPECTED}). Stopping to protect existing app data."
+            exit 1
+          fi
+
+          # Mask credentials and pass keystore path strictly via job environment.
+          echo "ULTRON_KEYSTORE_FILE=${KS_PATH}" >> "${GITHUB_ENV}"
+          echo "ULTRON_KEYSTORE_PASSWORD=${KS_PASS}" >> "${GITHUB_ENV}"
+          echo "ULTRON_KEY_ALIAS=${KEY_ALIAS}" >> "${GITHUB_ENV}"
+          echo "ULTRON_KEY_PASSWORD=${KEY_PASS}" >> "${GITHUB_ENV}"
+          echo "cert_sha256=${CERT_SHA}" >> "${GITHUB_OUTPUT}"
+
+      - name: Compute strictly monotonic versionCode & beta tag
+        id: ver
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ steps.ver.outputs.tag }}"
-          TITLE="ULTRON ${TAG}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" ULTRON.apk --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes-file release_notes.txt --latest
+          set -euo pipefail
+          BASE_NAME="$(sed -n 's/.*versionName = ciVersionName ?: "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          BASE_NAME="${BASE_NAME:-1.0.14}"
+          BASE_CODE="$(sed -n 's/.*versionCode = ciVersionCode ?: \([0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
+          BASE_CODE="${BASE_CODE:-26}"
+
+          # Baseline from published v1.0.14.3 (versionCode 29).
+          HIGHEST_CODE=29
+          RELEASES_JSON="$(gh api "repos/${{ github.repository }}/releases?per_page=30" || echo '[]')"
+          MANIFEST_MAX="$(python3 -c '
+          import json, sys, urllib.request
+          releases = json.loads(sys.stdin.read() or "[]")
+          mx = 29
+          for r in releases if isinstance(releases, list) else []:
+              for a in r.get("assets", []):
+                  if a.get("name") == "update.json":
+                      try:
+                          req = urllib.request.Request(a["browser_download_url"], headers={"User-Agent": "ULTRON-CI"})
+                          with urllib.request.urlopen(req, timeout=15) as resp:
+                              m = json.loads(resp.read().decode("utf-8"))
+                              mx = max(mx, int(m.get("versionCode", 0)))
+                      except Exception:
+                          pass
+          print(mx)
+          ' <<< "${RELEASES_JSON}")"
+          if [ "${MANIFEST_MAX}" -gt "${HIGHEST_CODE}" ]; then
+            HIGHEST_CODE="${MANIFEST_MAX}"
+          fi
+
+          if [ "${BASE_CODE}" -gt "${HIGHEST_CODE}" ]; then
+            NEW_CODE="${BASE_CODE}"
           else
-            gh release create "$TAG" ULTRON.apk \
-              --title "$TITLE" \
+            NEW_CODE=$((HIGHEST_CODE + 1))
+          fi
+          RUN_CODE=$((BASE_CODE + ${{ github.run_number }}))
+          if [ "${RUN_CODE}" -gt "${NEW_CODE}" ]; then
+            NEW_CODE="${RUN_CODE}"
+          fi
+
+          NEW_NAME="${BASE_NAME}.${{ github.run_number }}"
+          TAG="v${NEW_NAME}-beta"
+          APK_NAME="ULTRON-${NEW_NAME}-beta.apk"
+
+          echo "name=${NEW_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "code=${NEW_CODE}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "apk_name=${APK_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "Computed beta build: ${TAG} (versionCode=${NEW_CODE}, previous highest=${HIGHEST_CODE})"
+
+      - name: Compile signed release APK
+        run: |
+          gradle :app:assembleRelease --no-daemon --stacktrace \
+            -PappVersionCode="${{ steps.ver.outputs.code }}" \
+            -PappVersionName="${{ steps.ver.outputs.name }}"
+
+      - name: Verify APK identity, versionCode, signature & SHA-256
+        id: verify
+        run: |
+          set -euo pipefail
+          SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          OUT_APK="${{ steps.ver.outputs.apk_name }}"
+          [ -f "${SRC_APK}" ] || { echo "::error::Signed release APK not found at ${SRC_APK}"; exit 1; }
+          cp "${SRC_APK}" "${OUT_APK}"
+
+          BUILD_TOOLS="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}" -maxdepth 2 -path '*/build-tools/*' -type d | sort -V | tail -n 1)"
+          AAPT2="${BUILD_TOOLS}/aapt2"
+          APKSIGNER="${BUILD_TOOLS}/apksigner"
+
+          BADGING="$("${AAPT2}" dump badging "${OUT_APK}" | head -n 5)"
+          echo "${BADGING}"
+          grep -q "name='${EXPECTED_PACKAGE_ID}'" <<< "${BADGING}" || { echo "::error::Package ID mismatch!"; exit 1; }
+          grep -q "versionCode='${{ steps.ver.outputs.code }}'" <<< "${BADGING}" || { echo "::error::versionCode mismatch!"; exit 1; }
+          grep -q "versionName='${{ steps.ver.outputs.name }}'" <<< "${BADGING}" || { echo "::error::versionName mismatch!"; exit 1; }
+
+          SIG_OUT="$("${APKSIGNER}" verify --print-certs "${OUT_APK}")"
+          echo "${SIG_OUT}"
+          ACTUAL_CERT="$(grep -m1 'SHA-256 digest:' <<< "${SIG_OUT}" | awk '{print tolower($NF)}')"
+          [ "${ACTUAL_CERT}" = "${{ steps.sign.outputs.cert_sha256 }}" ] || { echo "::error::APK signature digest (${ACTUAL_CERT}) does not match keystore (${{ steps.sign.outputs.cert_sha256 }})"; exit 1; }
+
+          SHA256="$(sha256sum "${OUT_APK}" | awk '{print tolower($1)}')"
+          SIZE="$(stat -c%s "${OUT_APK}")"
+          echo "sha256=${SHA256}" >> "${GITHUB_OUTPUT}"
+          echo "size=${SIZE}" >> "${GITHUB_OUTPUT}"
+          echo "Verified ${OUT_APK}: ${SIZE} bytes, sha256=${SHA256}"
+
+      - name: Generate update.json manifest and release notes
+        env:
+          CUSTOM_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.ver.outputs.tag }}"
+          APK_NAME="${{ steps.ver.outputs.apk_name }}"
+          APK_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_NAME}"
+          PUBLISHED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          GIT_LOG="$(git log -n 8 --no-merges --pretty=format:"- %s (%h)" || true)"
+          if [ -n "${CUSTOM_NOTES}" ]; then
+            NOTES="${CUSTOM_NOTES}"$'\n\n'"Recent commits:"$'\n'"${GIT_LOG}"
+          else
+            NOTES="Automatic BETA build from branch ${{ github.ref_name }}."$'\n\n'"Recent commits:"$'\n'"${GIT_LOG}"
+          fi
+          export NOTES TAG APK_NAME APK_URL PUBLISHED_AT
+          python3 - <<'PY'
+          import json, os
+          manifest = {
+              "schemaVersion": 1,
+              "packageId": os.environ["EXPECTED_PACKAGE_ID"],
+              "channel": "beta",
+              "versionName": "${{ steps.ver.outputs.name }}",
+              "versionCode": int("${{ steps.ver.outputs.code }}"),
+              "apkName": os.environ["APK_NAME"],
+              "apkUrl": os.environ["APK_URL"],
+              "sha256": "${{ steps.verify.outputs.sha256 }}",
+              "sizeBytes": int("${{ steps.verify.outputs.size }}"),
+              "commitSha": "${{ github.sha }}",
+              "releaseNotes": os.environ["NOTES"],
+              "publishedAt": os.environ["PUBLISHED_AT"],
+              "prerelease": True,
+              "minSdk": 26,
+              "signerSha256": "${{ steps.sign.outputs.cert_sha256 }}"
+          }
+          with open("update.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+          with open("release_notes.txt", "w", encoding="utf-8") as f:
+              f.write(
+                  f"ULTRON BETA {os.environ['TAG']} (versionCode {manifest['versionCode']})\n\n"
+                  f"- Channel: beta (prerelease)\n"
+                  f"- Package ID: {manifest['packageId']}\n"
+                  f"- Commit: `{manifest['commitSha']}`\n"
+                  f"- SHA-256: `{manifest['sha256']}`\n"
+                  f"- Size: {manifest['sizeBytes']} bytes\n"
+                  f"- Signer SHA-256: `{manifest['signerSha256']}`\n\n"
+                  f"{manifest['releaseNotes']}\n\n"
+                  f"Install via ULTRON app: Settings > About > Update Channel: Beta > Check for Updates\n"
+              )
+          with open("build-info.txt", "w", encoding="utf-8") as f:
+              for k in ("packageId", "channel", "versionName", "versionCode", "apkName", "sha256", "sizeBytes", "commitSha", "publishedAt", "signerSha256"):
+                  f.write(f"{k}={manifest[k]}\n")
+          PY
+          cat update.json
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ULTRON-${{ steps.ver.outputs.tag }}
+          path: |
+            ${{ steps.ver.outputs.apk_name }}
+            update.json
+            build-info.txt
+          retention-days: 30
+
+      - name: Publish GitHub BETA Prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.ver.outputs.tag }}"
+          TITLE="ULTRON ${TAG} (Beta)"
+          APK_NAME="${{ steps.ver.outputs.apk_name }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK_NAME}" update.json build-info.txt --clobber
+            gh release edit "${TAG}" --title "${TITLE}" --notes-file release_notes.txt --prerelease --latest=false
+          else
+            gh release create "${TAG}" "${APK_NAME}" update.json build-info.txt \
+              --title "${TITLE}" \
               --notes-file release_notes.txt \
               --target "${{ github.sha }}" \
-              --latest
+              --prerelease \
+              --latest=false
           fi
-          echo "Published OTA release: $TAG"
+          echo "Published BETA prerelease: ${TAG}"
+
+      - name: Clean up temporary keystore file
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/ultron-signing.keystore" || true

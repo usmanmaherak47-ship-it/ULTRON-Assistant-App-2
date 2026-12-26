@@ -12,8 +12,8 @@ android {
         applicationId = "com.sara.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = ciVersionCode ?: 26
-        versionName = ciVersionName ?: "1.0.14"
+        versionCode = ciVersionCode ?: 30
+        versionName = ciVersionName ?: "1.0.15"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -32,8 +32,22 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debugConfig")
         }
+        release {
+            isMinifyEnabled = false
+            val ksPath = System.getenv("ULTRON_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+            if (ksPath != null && file(ksPath).exists()) {
+                signingConfig = signingConfigs.create("release") {
+                    storeFile = file(ksPath)
+                    storePassword = System.getenv("ULTRON_KEYSTORE_PASSWORD").orEmpty()
+                    keyAlias = System.getenv("ULTRON_KEY_ALIAS").orEmpty()
+                    keyPassword = System.getenv("ULTRON_KEY_PASSWORD").orEmpty()
+                }
+            }
+        }
     }
 }
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

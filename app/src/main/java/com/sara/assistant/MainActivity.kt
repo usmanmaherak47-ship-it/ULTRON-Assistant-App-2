@@ -2981,18 +2981,31 @@ class MainActivity : Activity(), Brain.UI {
         head.put(LogoBox(), dp(84), dp(84), t = 6, b = 8)
         head.put(tv("${name()} AI Assistant", 18f, Th.text, true).apply { gravity = Gravity.CENTER })
         val code = Updater.currentVersionCode(this)
-        head.put(tv("Version ${ver()} (build $code)", 12f, Th.mut).apply { gravity = Gravity.CENTER }, b = 6)
+        val certShort = Updater.installedCertSha256(this).take(16).ifBlank { "unavailable" }
+        head.put(tv("Version ${ver()} (build $code) • ${Updater.channel().label}", 12f, Th.mut).apply { gravity = Gravity.CENTER }, b = 6)
         return rowsView(listOf(
             Row("sparkle", "Check for Updates", Updater.lastCheckSummary(), act = { checkUpdate() }),
+            Row("sliders", "Update Channel", "${Updater.channel().label} | Tap to switch Beta / Stable", act = {
+                val opts = arrayOf("Beta (Prerelease - auto builds)", "Stable (Production - approved releases)")
+                val curIdx = if (Updater.channel() == UpdateChannel.STABLE) 1 else 0
+                AlertDialog.Builder(this).setTitle("Update Channel")
+                    .setSingleChoiceItems(opts, curIdx) { d, which ->
+                        Updater.setChannel(if (which == 1) UpdateChannel.STABLE else UpdateChannel.BETA)
+                        d.dismiss()
+                        toast("Channel set: ${Updater.channel().label}")
+                        render(false)
+                    }.setNegativeButton("Cancel", null).show()
+            }),
             Row("globe", "GitHub Releases kholo", Updater.repo(), act = { Updater.openReleasesPage(this) }),
             Row("gear", "GitHub repo badlo", Updater.repo(), act = { askRepo { render(false) } }),
-            Row("clock", "Auto update check", "Har push par GitHub Release banegi; app kholte hi check", sw = Store.b("autoupd", true), onSw = { Store.put("autoupd", it) }),
+            Row("clock", "Auto update check", "App kholte hi ${Updater.channel().id} update check (har 6 ghante)", sw = Store.b("autoupd", true), onSw = { Store.put("autoupd", it) }),
+            Row("lock", "App Identity & Signer", "$packageName | Cert SHA-256: $certShort…"),
             Row("user", "Banane wala", "Usman (ULTRON ke creator)"),
             Row("info", "Version", "${ver()} (build $code) | 5 baar tap = Advanced", act = {
                 verTaps++
                 if (verTaps >= 5) { verTaps = 0; go("advanced") } else if (verTaps >= 3) toast("${5 - verTaps} baar aur")
             }),
-            Row("bolt", "ULTRON ke features", "Auto GitHub OTA Updates, Alarms/Reminders, System Controls, Translator, Call Helper, Tracker, Routines, OCR, Widget/Bubble, Auto Tasks, Recall, Documents, Termux, Browser & Memory")), head)
+            Row("bolt", "ULTRON ke features", "Manifest-verified OTA Updates, Alarms/Reminders, System Controls, Translator, Call Helper, Tracker, Routines, OCR, Widget/Bubble, Auto Tasks, Recall, Documents, Termux, Browser & Memory")), head)
     }
 
     private fun LogoBox(): View = ImageView(this).apply {

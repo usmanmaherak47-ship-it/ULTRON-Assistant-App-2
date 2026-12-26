@@ -1,0 +1,158 @@
+name: Promote Beta to Stable Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      beta_tag:
+        description: Existing verified Beta prerelease tag (e.g. v1.0.14.12-beta)
+        required: true
+        type: string
+      confirm_promotion:
+        description: Type PROMOTE to confirm publishing a stable production release
+        required: true
+        type: string
+      release_notes:
+        description: Optional stable release notes override
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  EXPECTED_PACKAGE_ID: com.sara.assistant
+  DEFAULT_EXPECTED_CERT_SHA256: a6ab921375ad861a56986dae391982548c584976776a6b26ad8616e810c3a45b
+
+jobs:
+  promote:
+    name: Verify & Promote to Stable Production
+    runs-on: ubuntu-latest
+    # Configure required reviewers on the 'production-release' environment in GitHub Settings.
+    environment: production-release
+    timeout-minutes: 15
+    steps:
+      - name: Validate explicit approval confirmation
+        run: |
+          if [ "${{ inputs.confirm_promotion }}" != "PROMOTE" ]; then
+            echo "::error::Confirmation must be exactly 'PROMOTE'."
+            exit 1
+          fi
+
+      - name: Set up Android SDK build-tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "build-tools;34.0.0"
+
+      - name: Download existing verified beta release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BETA_TAG="${{ inputs.beta_tag }}"
+          mkdir -p dist
+          gh release download "${BETA_TAG}" --dir dist --pattern "*.apk" --pattern "update.json"
+          ls -lh dist
+          [ -f dist/update.json ] || { echo "::error::Beta release ${BETA_TAG} is missing update.json."; exit 1; }
+
+      - name: Re-verify checksum, package ID, versionCode & signature
+        id: meta
+        env:
+          EXPECTED_CERT_SECRET: ${{ secrets.EXPECTED_CERT_SHA256 }}
+          CUSTOM_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > env_meta.sh
+          import json, os, glob
+          with open("dist/update.json", "r", encoding="utf-8") as f:
+              m = json.load(f)
+          if m.get("packageId") != os.environ["EXPECTED_PACKAGE_ID"]:
+              raise SystemExit(f"Package ID mismatch: {m.get('packageId')}")
+          ver_name = m["versionName"]
+          ver_code = int(m["versionCode"])
+          apk_name = m["apkName"]
+          sha = m["sha256"].lower()
+          stable_tag = f"v{ver_name}"
+          stable_apk = f"ULTRON-{ver_name}-stable.apk"
+          print(f'SRC_APK="dist/{apk_name}"')
+          print(f'STABLE_APK="{stable_apk}"')
+          print(f'STABLE_TAG="{stable_tag}"')
+          print(f'VER_NAME="{ver_name}"')
+          print(f'VER_CODE="{ver_code}"')
+          print(f'EXPECTED_SHA="{sha}"')
+          print(f'COMMIT_SHA="{m.get("commitSha","")}"')
+          PY
+          # shellcheck disable=SC1091
+          source env_meta.sh
+          [ -f "${SRC_APK}" ] || { echo "::error::APK ${SRC_APK} not found in release assets."; exit 1; }
+
+          ACTUAL_SHA="$(sha256sum "${SRC_APK}" | awk '{print tolower($1)}')"
+          [ "${ACTUAL_SHA}" = "${EXPECTED_SHA}" ] || { echo "::error::SHA-256 mismatch! Expected ${EXPECTED_SHA}, got ${ACTUAL_SHA}"; exit 1; }
+
+          BUILD_TOOLS="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}" -maxdepth 2 -path '*/build-tools/*' -type d | sort -V | tail -n 1)"
+          BADGING="$("${BUILD_TOOLS}/aapt2" dump badging "${SRC_APK}" | head -n 5)"
+          grep -q "name='${EXPECTED_PACKAGE_ID}'" <<< "${BADGING}" || { echo "::error::Package ID mismatch!"; exit 1; }
+          grep -q "versionCode='${VER_CODE}'" <<< "${BADGING}" || { echo "::error::versionCode mismatch!"; exit 1; }
+
+          ACTUAL_CERT="$("${BUILD_TOOLS}/apksigner" verify --print-certs "${SRC_APK}" | grep -m1 'SHA-256 digest:' | awk '{print tolower($NF)}')"
+          EXPECTED_CERT="$(printf '%s' "${EXPECTED_CERT_SECRET:-${DEFAULT_EXPECTED_CERT_SHA256}}" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          [ "${ACTUAL_CERT}" = "${EXPECTED_CERT}" ] || { echo "::error::Signer certificate mismatch (${ACTUAL_CERT} != ${EXPECTED_CERT})"; exit 1; }
+
+          cp "${SRC_APK}" "${STABLE_APK}"
+          SIZE="$(stat -c%s "${STABLE_APK}")"
+          STABLE_URL="https://github.com/${{ github.repository }}/releases/download/${STABLE_TAG}/${STABLE_APK}"
+          PUBLISHED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+
+          export STABLE_TAG STABLE_APK STABLE_URL ACTUAL_SHA ACTUAL_CERT SIZE PUBLISHED_AT
+          python3 - <<'PY'
+          import json, os
+          with open("dist/update.json", "r", encoding="utf-8") as f:
+              m = json.load(f)
+          notes = os.environ.get("CUSTOM_NOTES", "").strip() or m.get("releaseNotes", "")
+          m.update({
+              "channel": "stable",
+              "prerelease": False,
+              "apkName": os.environ["STABLE_APK"],
+              "apkUrl": os.environ["STABLE_URL"],
+              "sha256": os.environ["ACTUAL_SHA"],
+              "sizeBytes": int(os.environ["SIZE"]),
+              "signerSha256": os.environ["ACTUAL_CERT"],
+              "publishedAt": os.environ["PUBLISHED_AT"],
+              "releaseNotes": notes
+          })
+          with open("update.json", "w", encoding="utf-8") as f:
+              json.dump(m, f, indent=2)
+          with open("release_notes.txt", "w", encoding="utf-8") as f:
+              f.write(
+                  f"ULTRON STABLE {os.environ['STABLE_TAG']} (versionCode {m['versionCode']})\n\n"
+                  f"- Channel: stable (production)\n"
+                  f"- Promoted from: `${{ inputs.beta_tag }}`\n"
+                  f"- Package ID: {m['packageId']}\n"
+                  f"- Commit: `{m['commitSha']}`\n"
+                  f"- SHA-256: `{m['sha256']}`\n"
+                  f"- Signer SHA-256: `{m['signerSha256']}`\n\n"
+                  f"{notes}\n"
+              )
+          PY
+          {
+            echo "stable_tag=${STABLE_TAG}"
+            echo "stable_apk=${STABLE_APK}"
+            echo "commit_sha=${COMMIT_SHA}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Publish Stable GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.stable_tag }}"
+          APK="${{ steps.meta.outputs.stable_apk }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "::error::Stable release ${TAG} already exists! Refusing to overwrite a production release."
+            exit 1
+          fi
+          gh release create "${TAG}" "${APK}" update.json \
+            --title "ULTRON ${TAG}" \
+            --notes-file release_notes.txt \
+            --target "${{ steps.meta.outputs.commit_sha }}" \
+            --latest
+          echo "Published STABLE release: ${TAG}"
