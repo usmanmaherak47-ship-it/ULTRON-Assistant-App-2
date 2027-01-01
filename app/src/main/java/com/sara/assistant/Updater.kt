@@ -89,6 +89,10 @@ object Updater {
             }
         } catch (_: Throwable) { 0L }
 
+    /** Human-readable release name (e.g. "Version 2") matching GitHub Releases. */
+    fun currentReleaseLabel(ctx: Context): String =
+        try { ctx.getString(R.string.release_label).trim().ifBlank { "Version 2" } } catch (_: Throwable) { "Version 2" }
+
     /** SHA-256 hex digest of the installed app's signing certificate (empty if unavailable). */
     fun installedCertSha256(ctx: Context): String =
         signers(ctx, null)?.firstOrNull().orEmpty()
@@ -247,7 +251,8 @@ object Updater {
                         }
                     }
                     is CompatibilityResult.Compatible -> {
-                        val tagLabel = "v${manifest.versionName}" + if (manifest.versionCode > 0) " (build ${manifest.versionCode})" else ""
+                        val relPrefix = if (manifest.releaseLabel.isNotBlank()) "${manifest.releaseLabel} " else ""
+                        val tagLabel = "${relPrefix}v${manifest.versionName}" + if (manifest.versionCode > 0) " (build ${manifest.versionCode})" else ""
                         saveStatus("Ready: $tagLabel [${manifest.channel.id}]")
                         act.runOnUiThread {
                             onDone?.invoke()
@@ -272,12 +277,14 @@ object Updater {
         val channelBadge = if (m.prerelease || m.channel == UpdateChannel.BETA) "BETA (Prerelease)" else "STABLE (Production)"
         val commitTxt = m.commitSha.take(8).ifBlank { "n/a" }
         val checksumTxt = if (m.hasManifest) "SHA-256: ${m.sha256.take(16)}… (verified)" else "SHA-256: legacy release (no update.json)"
-        val newVerTxt = "v${m.versionName}" + if (m.versionCode > 0) " (build ${m.versionCode})" else ""
+        val curLabel = currentReleaseLabel(act)
+        val newLabelPrefix = if (m.releaseLabel.isNotBlank()) "${m.releaseLabel} • " else ""
+        val newVerTxt = "${newLabelPrefix}v${m.versionName}" + if (m.versionCode > 0) " (build ${m.versionCode})" else ""
         val notes = m.releaseNotes.take(900).ifBlank { "Nayi update aur improvements shamil hain." }
 
         val msg = buildString {
             appendLine("Channel: $channelBadge")
-            appendLine("Installed: v$curName (build $curCode)")
+            appendLine("Installed: $curLabel • v$curName (build $curCode)")
             appendLine("Available: $newVerTxt")
             appendLine("Size: $sizeTxt | Commit: $commitTxt")
             appendLine(checksumTxt)

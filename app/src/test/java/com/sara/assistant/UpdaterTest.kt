@@ -40,6 +40,7 @@ class UpdaterTest {
         .put("prerelease", prerelease)
         .put("minSdk", minSdk)
         .put("signerSha256", validSha)
+        .put("releaseLabel", "Version 2")
         .toString()
 
     @Test
@@ -81,6 +82,8 @@ class UpdaterTest {
         assertEquals(UpdateChannel.BETA, m.channel)
         assertEquals(27L, m.versionCode)
         assertEquals(validSha, m.sha256)
+        assertEquals("Version 2", m.releaseLabel)
+        assertEquals("Version 2", m.releaseLabel)
 
         assertNull(UpdateManifestHelper.parse(manifestJson(sha256 = "not-a-sha")))
         assertNull(UpdateManifestHelper.parse(manifestJson(apkUrl = "https://evil.com/a.apk")))

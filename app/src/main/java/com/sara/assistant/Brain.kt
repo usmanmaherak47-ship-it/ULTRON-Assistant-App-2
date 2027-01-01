@@ -191,7 +191,8 @@ Pehle se yaad baatein:
 $facts
 Pichli baat-cheet ke khulase:
 $past
-${Mind.context()}"""
+${Mind.context()}
+${BlockAiVoice.rulesPrompt()}"""
     }
 
     /** null = ok, warna error message */
@@ -283,15 +284,71 @@ ${Mind.context()}"""
     }
 
     fun sendText(ctx: Context, t: String): String? {
+        val clean = t.trim()
+        if (clean.isEmpty()) return null
+        val useAgentChat = Store.b("agent_chat", true) && gl == null && Llm.hasAnyKey()
+        if (useAgentChat) {
+            return sendAgentText(ctx, clean)
+        }
         val provider = Store.s("chatProvider", "Gemini")
         if (provider == "OpenRouter" || (provider == "Auto (OpenRouter if key is saved)" && Store.s("or_key").isNotBlank())) {
-            return sendOpenRouterText(ctx, t)
+            return sendOpenRouterText(ctx, clean)
         }
         if (gl == null) { val e = start(ctx, false); if (e != null) return e }
-        val m = Msg("u", t); msgs.add(m); persist(m); curU = null; curS = null
+        val m = Msg("u", clean); msgs.add(m); persist(m); curU = null; curS = null
         nudges = 0; touch()
-        if (ready) gl?.sendText(t) else pending = t
+        if (ready) gl?.sendText(clean) else pending = clean
         ui?.changed()
+        return null
+    }
+
+    /** Autonomous Agent mode for typed chat: plans, calls real Sentinel-gated tools, and replies via Gemini/OpenRouter. */
+    private fun sendAgentText(ctx: Context, text: String): String? {
+        app = ctx.applicationContext
+        if (chat < 0 && Store.b("memory", true)) chat = Store.newChat()
+        val userMsg = Msg("u", text)
+        msgs.add(userMsg)
+        persist(userMsg)
+        val waiting = Msg("s", "Agent soch aur kaam kar raha hai...")
+        msgs.add(waiting)
+        ui?.changed()
+        val prevListener = AgentCore.listener
+        val err = AgentCore.start(app, text) { run ->
+            main.post {
+                AgentCore.listener = prevListener
+                val answer = run.finalAnswer.ifBlank { "Kaam mukammal (${run.status})." }
+                val usedTools = synchronized(run.trace) {
+                    run.trace.filter { it.kind == "tool" }.map { it.title }.distinct()
+                }
+                val suffix = if (usedTools.isNotEmpty()) "\n\nTools: ${usedTools.joinToString(", ")}" else ""
+                if (waiting in msgs) {
+                    waiting.t = answer + suffix
+                    persist(waiting)
+                    ui?.changed()
+                }
+                ui?.status("Ready (${Llm.lastProvider.ifBlank { "Agent" }})")
+            }
+        }
+        if (err.startsWith("Ek agent") || err.startsWith("Pehle")) {
+            msgs.remove(waiting)
+            ui?.changed()
+            return err
+        }
+        AgentCore.listener = {
+            main.post {
+                val last = AgentCore.current?.let { synchronized(it.trace) { it.trace.lastOrNull() } }
+                if (last != null && waiting in msgs && AgentCore.running) {
+                    waiting.t = when (last.kind) {
+                        "tool" -> "Tool chal raha hai: ${last.title}..."
+                        "verify" -> "${last.title}..."
+                        else -> "Agent kaam kar raha hai..."
+                    }
+                    ui?.changed()
+                    ui?.status(last.title.take(36))
+                }
+                prevListener?.invoke()
+            }
+        }
         return null
     }
 

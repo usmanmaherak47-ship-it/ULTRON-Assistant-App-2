@@ -136,7 +136,7 @@ Rules: touch the fewest files needed. A visual change (colours, layout) usually 
         val g = goal.trim()
         if (g.isEmpty() && mode != "retest") return "likho kya banana ya badalna hai"
         if (running) return "Pehle se ek project ban raha hai (${current?.name}). Roko ya khatam hone do."
-        if (Store.s("key").isBlank()) return "Pehle Gemini API key daalo"
+        if (!Llm.hasAnyKey()) return "Pehle Settings → AI & Accounts mein Gemini ya OpenRouter API key daalo"
         val app = ctx.applicationContext
         var st = when (stack.lowercase()) { "flask" -> "flask"; "python" -> "python"; else -> "static" }
         val n: String

@@ -85,23 +85,36 @@ class UltronDashboardView(
 
     private data class Hit(val left: Float, val top: Float, val right: Float, val bottom: Float, val action: String)
 
+    private var pressedNav = ""
+
+    private data class NavItem(val label: String, val icon: String, val action: String, val active: Boolean = false)
+
+    // 7 spacious main category blocks inside the left sidebar box (no clipping, replaces baked 10-row list).
+    private val navItems = listOf(
+        NavItem("Dashboard", "home", "home", active = true),
+        NavItem("AI & Voice", "mic", "hub_ai"),
+        NavItem("Workspace", "grid", "hub_workspace"),
+        NavItem("Personalize", "palette", "display"),
+        NavItem("Device & Security", "shield", "set_priv"),
+        NavItem("Workflow & Studio", "bolt", "tasks"),
+        NavItem("Settings", "gear", "settings")
+    )
+
+    private fun navRect(idx: Int, out: RectF) {
+        val top = 132f + idx * 63.5f
+        out.set(sx(24f), sy(top), sx(311f), sy(top + 55f))
+    }
+
     // Coordinates original 1536 x 864 artwork ke hain. Browser panel ke buttons BrowserOverlay sambhalta hai.
     private val hits = listOf(
         Hit(1290f, 26f, 1361f, 92f, "settings"),
         Hit(1366f, 26f, 1435f, 92f, "display"),
         Hit(1442f, 26f, 1512f, 92f, "profile"),
-        Hit(14f, 133f, 321f, 190f, "home"),
-        Hit(14f, 200f, 321f, 243f, "voice"),
-        Hit(14f, 246f, 321f, 289f, "workspace"),
-        Hit(14f, 291f, 321f, 332f, "tools"),
-        Hit(14f, 333f, 321f, 373f, "browser"),
-        Hit(14f, 375f, 321f, 415f, "termux"),
-        Hit(14f, 416f, 321f, 456f, "projects"),
-        Hit(14f, 457f, 321f, 497f, "files"),
-        Hit(14f, 498f, 321f, 537f, "memory"),
-        Hit(14f, 538f, 321f, 580f, "settings"),
         Hit(630f, 685f, 756f, 805f, "mic")
-    )
+    ) + navItems.mapIndexed { idx, item ->
+        val top = 132f + idx * 63.5f
+        Hit(18f, top, 316f, top + 55f, item.action)
+    }
 
     private fun sx(x: Float): Float = x * width / 1536f
     private fun sy(y: Float): Float = y * height / 864f
@@ -132,6 +145,7 @@ class UltronDashboardView(
             drawParticles(canvas, t, u)
             drawBorders(canvas, t, u)
         }
+        drawSidebar(canvas, t, u)
         drawAgentStatus(canvas, t, u)
         drawVoiceState(canvas, t, u, live)
         val nextMs = if (Brain.active || micPressed || WebAgent.busy()) 33L else 55L
@@ -269,6 +283,151 @@ class UltronDashboardView(
         tmp.set(sx(14f), sy(600f), sx(321f), sy(757f)); runLight(c, tmp, 18f * u, t, 0.13f * boost, 0.10f, u)
     }
 
+    /** Crisp obsidian-crimson left sidebar with 7 evenly spaced main category blocks (replaces clipped artwork text). */
+    private fun drawSidebar(c: Canvas, t: Float, u: Float) {
+        // Matte obsidian backing cleanly covers old cramped baked rows inside the sidebar frame.
+        tmp.set(sx(18f), sy(124f), sx(317f), sy(586f))
+        fill.color = 0xFF0A0608.toInt()
+        fill.alpha = 250
+        c.drawRoundRect(tmp, 18f * u, 18f * u, fill)
+        line.color = 0xFF42151B.toInt()
+        line.alpha = 210
+        line.strokeWidth = 1.6f * u
+        c.drawRoundRect(tmp, 18f * u, 18f * u, line)
+
+        navItems.forEachIndexed { idx, item ->
+            navRect(idx, oval)
+            val isPressed = pressedNav == item.action
+            val rad = 14f * u
+            if (item.active) {
+                fill.shader = LinearGradient(
+                    oval.left, oval.top, oval.right, oval.bottom,
+                    0xFFD01628.toInt(), 0xFF8A0E1B.toInt(), Shader.TileMode.CLAMP
+                )
+                c.drawRoundRect(oval, rad, rad, fill)
+                fill.shader = null
+                line.color = 0xFFFF6D7A.toInt()
+                line.alpha = 220
+                line.strokeWidth = 1.6f * u
+                c.drawRoundRect(oval, rad, rad, line)
+            } else {
+                fill.color = if (isPressed) 0xFF2F1217.toInt() else 0xFF141115.toInt()
+                fill.alpha = if (isPressed) 250 else 210
+                c.drawRoundRect(oval, rad, rad, fill)
+                line.color = if (isPressed) 0xFFFF4655.toInt() else 0xFF2D252A.toInt()
+                line.alpha = if (isPressed) 220 else 140
+                line.strokeWidth = 1.1f * u
+                c.drawRoundRect(oval, rad, rad, line)
+            }
+
+            // Icon circle
+            val icx = oval.left + 26f * u
+            val icy = oval.centerY()
+            val icColor = if (item.active) Color.WHITE else if (isPressed) 0xFFFF7A85.toInt() else 0xFFE8505E.toInt()
+            if (!item.active) {
+                fill.color = 0xFF2A1014.toInt()
+                fill.alpha = 235
+                c.drawCircle(icx, icy, 15.5f * u, fill)
+            }
+            drawNavIcon(c, item.icon, icx, icy, 8.8f * u, icColor, u)
+
+            // Label (generous room, zero clipping)
+            label.textAlign = Paint.Align.LEFT
+            label.textSize = if (item.active) 21f * u else 18.5f * u
+            label.color = if (item.active) Color.WHITE else 0xFFF2F0F2.toInt()
+            label.alpha = 255
+            val textX = oval.left + 52f * u
+            val textY = icy + (if (item.active) 7f else 6.2f) * u
+            c.drawText(item.label, textX, textY, label)
+
+            // Subtle live dot on AI & Voice when active, or right chevron on Dashboard / pressed
+            if (item.action == "hub_ai" && Brain.active) {
+                val pulse = 0.55f + 0.45f * sin(t * 5f)
+                fill.color = 0xFF38E66E.toInt()
+                fill.alpha = (160 + 95 * pulse).toInt().coerceIn(0, 255)
+                c.drawCircle(oval.right - 18f * u, icy, 4.2f * u, fill)
+            } else if (item.active || isPressed) {
+                line.color = if (item.active) Color.WHITE else 0xFFFF8892.toInt()
+                line.alpha = 230
+                line.strokeWidth = 2.2f * u
+                val cx = oval.right - 18f * u
+                c.drawLine(cx - 4f * u, icy - 5.5f * u, cx + 2.5f * u, icy, line)
+                c.drawLine(cx + 2.5f * u, icy, cx - 4f * u, icy + 5.5f * u, line)
+            }
+            label.textAlign = Paint.Align.CENTER
+        }
+    }
+
+    private fun drawNavIcon(c: Canvas, icon: String, cx: Float, cy: Float, r: Float, color: Int, u: Float) {
+        line.color = color
+        line.alpha = 255
+        line.strokeWidth = 2.0f * u
+        fill.color = color
+        fill.alpha = 255
+        when (icon) {
+            "home" -> {
+                wave.reset()
+                wave.moveTo(cx - r, cy + r * 0.1f)
+                wave.lineTo(cx, cy - r * 0.9f)
+                wave.lineTo(cx + r, cy + r * 0.1f)
+                c.drawPath(wave, line)
+                c.drawRect(cx - r * 0.58f, cy + r * 0.05f, cx + r * 0.58f, cy + r * 0.85f, line)
+            }
+            "mic" -> {
+                c.drawRoundRect(cx - r * 0.36f, cy - r * 0.88f, cx + r * 0.36f, cy + r * 0.18f, r * 0.36f, r * 0.36f, line)
+                c.drawArc(cx - r * 0.72f, cy - r * 0.3f, cx + r * 0.72f, cy + r * 0.62f, 0f, 180f, false, line)
+                c.drawLine(cx, cy + r * 0.62f, cx, cy + r * 0.92f, line)
+            }
+            "grid" -> {
+                val g = r * 0.22f
+                val s = r * 0.72f
+                c.drawRect(cx - s, cy - s, cx - g, cy - g, line)
+                c.drawRect(cx + g, cy - s, cx + s, cy - g, line)
+                c.drawRect(cx - s, cy + g, cx - g, cy + s, line)
+                c.drawRect(cx + g, cy + g, cx + s, cy + s, line)
+            }
+            "palette" -> {
+                c.drawCircle(cx, cy, r * 0.82f, line)
+                c.drawCircle(cx - r * 0.3f, cy - r * 0.2f, r * 0.14f, fill)
+                c.drawCircle(cx + r * 0.25f, cy - r * 0.25f, r * 0.14f, fill)
+                c.drawCircle(cx - r * 0.1f, cy + r * 0.32f, r * 0.14f, fill)
+            }
+            "shield" -> {
+                wave.reset()
+                wave.moveTo(cx, cy - r * 0.92f)
+                wave.lineTo(cx + r * 0.76f, cy - r * 0.55f)
+                wave.lineTo(cx + r * 0.66f, cy + r * 0.22f)
+                wave.lineTo(cx, cy + r * 0.92f)
+                wave.lineTo(cx - r * 0.66f, cy + r * 0.22f)
+                wave.lineTo(cx - r * 0.76f, cy - r * 0.55f)
+                wave.close()
+                c.drawPath(wave, line)
+            }
+            "bolt" -> {
+                wave.reset()
+                wave.moveTo(cx + r * 0.18f, cy - r * 0.92f)
+                wave.lineTo(cx - r * 0.52f, cy + r * 0.08f)
+                wave.lineTo(cx + r * 0.08f, cy + r * 0.08f)
+                wave.lineTo(cx - r * 0.18f, cy + r * 0.92f)
+                wave.lineTo(cx + r * 0.52f, cy - r * 0.08f)
+                wave.lineTo(cx - r * 0.08f, cy - r * 0.08f)
+                wave.close()
+                c.drawPath(wave, line)
+            }
+            else -> {
+                c.drawCircle(cx, cy, r * 0.45f, line)
+                for (a in 0 until 8) {
+                    val ang = a * (Math.PI / 4.0)
+                    val x1 = cx + (r * 0.68f * kotlin.math.cos(ang)).toFloat()
+                    val y1 = cy + (r * 0.68f * sin(ang)).toFloat()
+                    val x2 = cx + (r * 0.92f * kotlin.math.cos(ang)).toFloat()
+                    val y2 = cy + (r * 0.92f * sin(ang)).toFloat()
+                    c.drawLine(x1, y1, x2, y2, line)
+                }
+            }
+        }
+    }
+
     /** Browser panel ke title ke saath agent ki halat (kya kar raha hai). */
     private fun drawAgentStatus(c: Canvas, t: Float, u: Float) {
         val busy = WebAgent.busy()
@@ -361,7 +520,10 @@ class UltronDashboardView(
                 downY = event.y
                 validDown = downX >= 0f && downY >= 0f && downX <= width && downY <= height
                 micPressed = validDown && artX in 630f..756f && artY in 685f..805f
-                if (micPressed) invalidate()
+                pressedNav = if (validDown) {
+                    hits.firstOrNull { it.action != "mic" && artX >= it.left && artX <= it.right && artY >= it.top && artY <= it.bottom }?.action.orEmpty()
+                } else ""
+                if (micPressed || pressedNav.isNotEmpty()) invalidate()
                 return true
             }
             MotionEvent.ACTION_UP -> {
@@ -373,6 +535,7 @@ class UltronDashboardView(
                     else if (artX in 340f..840f && artY in 110f..640f) onAction("chat")
                 }
                 micPressed = false
+                pressedNav = ""
                 invalidate()
                 validDown = false
                 performClick()
@@ -380,6 +543,7 @@ class UltronDashboardView(
             }
             MotionEvent.ACTION_CANCEL -> {
                 micPressed = false
+                pressedNav = ""
                 invalidate()
                 validDown = false
                 return true

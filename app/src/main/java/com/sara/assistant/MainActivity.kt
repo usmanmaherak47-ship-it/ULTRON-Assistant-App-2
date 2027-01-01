@@ -83,27 +83,20 @@ class MainActivity : Activity(), Brain.UI {
     private val pageByScreen = HashMap<String, Int>()
     private fun landscapeUi() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    // Ordered Tools & Agents (12 distinct tools; zero duplicates, tight 3×4 / 4×3 grid).
     private val tiles = listOf(
-        Tile("chat", "AI Chat", "Smart conversations", "chat"),
-        Tile("mic", "Voice Talk", "Natural voice chat", "voicetalk"),
-        Tile("brain", "Memory Core", "Remember & recall", "memory"),
-        Tile("sparkle", "AI Personality", "Choose your style", "persona"),
-        Tile("user", "Customize Avatar", "Personalize your AI", "avatar"),
-        Tile("clock", "History", "View past chats", "history"),
-        Tile("globe", "Language", "Multi-language support", "language"),
-        Tile("volume", "Voice Settings", "Manage voice", "voice"),
-        Tile("bolt", "AI Interaction", "Advanced controls", "interaction"),
-        Tile("play", "Auto Tasks", "Phone khud kaam kare", "tasks"),
-        Tile("search", "Recall", "Purani baat dhoondo", "recall"),
-        Tile("sparkle", "Code Studio", "Badi website, admin, app", "sites"),
-        Tile("bell", "Alarms & Reminders", "Alarm, timer & yaad", "reminders"),
-        Tile("sliders", "System Controls", "Vol, DND, Wi-Fi & media", "syscontrols"),
-        Tile("globe", "Translator", "Live translation + TTS", "translator"),
-        Tile("chat", "Calls & Contacts", "Dial & SMS drafts", "calls"),
-        Tile("star", "Expense & Habits", "Daily kharche & streaks", "tracker"),
-        Tile("bolt", "Voice Routines", "One-tap smart macros", "routines"),
+        Tile("bolt", "Autonomous Agent", "Goal → Plan → Tool → Verify", "agent"),
+        Tile("play", "Auto Tasks", "Screen-control agent", "tasks"),
+        Tile("bell", "Alarms & Reminders", "Alarms, timers & reminders", "reminders"),
+        Tile("globe", "Translator", "Live translation & speech", "translator"),
         Tile("camera", "OCR & Clipboard", "Scan photo text & copy", "ocr"),
-        Tile("grid", "Widget & Bubble", "Quick mic from anywhere", "quickhub"))
+        Tile("chat", "Calls & Contacts", "Dial & SMS drafts", "calls"),
+        Tile("sliders", "System Controls", "Volume, DND & Wi-Fi", "syscontrols"),
+        Tile("sparkle", "Voice Routines", "One-tap smart macros", "routines"),
+        Tile("star", "Expense & Habits", "Daily tracker & streaks", "tracker"),
+        Tile("search", "Recall", "Search past memories", "recall"),
+        Tile("book", "Documents", "PDF & text Q&A", "docs"),
+        Tile("grid", "Widget & Bubble", "Quick mic overlay", "quickhub"))
 
     private val voices = listOf("Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe",
         "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi",
@@ -257,7 +250,10 @@ class MainActivity : Activity(), Brain.UI {
         "facts" -> "Saved Preferences"
         "personal" -> "Personalization"
         "tasks" -> "Auto Tasks"
-        "set_ai" -> "AI & Accounts"
+        "agent" -> "Agent Command Center"
+        "hub_ai" -> "AI & Voice"
+        "hub_workspace" -> "Workspace"
+        "set_ai" -> "AI & APIs"
         "set_char" -> "Character & Conversation"
         "set_look" -> "Appearance & Animation"
         "set_phone" -> "Phone & Messaging"
@@ -325,6 +321,7 @@ class MainActivity : Activity(), Brain.UI {
         CrashLog.crumb("MainActivity onCreate")
         Brain.ui = this
         Tasks.listener = { hd.post { if (cur == "tasks" || cur == "taskview") render(false) } }
+        AgentCore.listener = { hd.post { if (cur == "agent") render(false) } }
         Coder.listener = { hd.post { if (cur == "sites" && System.currentTimeMillis() - studioRenderAt > 1500) { studioRenderAt = System.currentTimeMillis(); render(false) } } }
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         // Build and attach the root view before applying fullscreen flags. On some Android
@@ -355,15 +352,16 @@ class MainActivity : Activity(), Brain.UI {
     override fun onResume() {
         super.onResume()
         WebAgent.resume()
+        Sentinel.attachActivity(this)
         if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
         applyImmersiveMode()
-        if (cur in setOf("perms", "settings", "wa", "termux", "unlock", "set_phone", "syscontrols", "calls", "quickhub") ||
-            (cur == "home" && WebAgent.web == null)) render(false)
+        if (cur in setOf("perms", "settings", "wa", "termux", "unlock", "set_phone", "set_priv", "tasks", "taskview", "syscontrols", "calls", "quickhub")) render(false)
     }
 
     override fun onPause() {
+        Sentinel.detachActivity(this)
         WebAgent.pause()
         super.onPause()
     }
@@ -539,6 +537,10 @@ class MainActivity : Activity(), Brain.UI {
     private fun dashboardAction(action: String) {
         when (action) {
             "home" -> tab("home")
+            "hub_ai" -> tab("hub_ai")
+            "hub_workspace" -> tab("hub_workspace")
+            "set_priv" -> tab("set_priv")
+            "tasks" -> tab("tasks")
             "voice", "mic" -> { if (cur != "home") tab("home"); power() }
             "workspace" -> tab("chat")
             "tools" -> tab("features")
@@ -652,22 +654,21 @@ class MainActivity : Activity(), Brain.UI {
         val root = FrameLayout(this).apply { background = bgDrawable() }
         if (cur == "home") {
             root.addView(UltronDashboardView(this) { dashboardAction(it) }, FrameLayout.LayoutParams(-1, -1))
-            val insertIdx = root.childCount
-            val delay = if (WebAgent.web != null) 0L else 180L
-            root.postDelayed({
-                if (isFinishing || isDestroyed || cur != "home" || !root.isAttachedToWindow) return@postDelayed
-                try {
-                    val overlay = BrowserOverlay(this)
-                    root.addView(overlay, minOf(insertIdx, root.childCount), FrameLayout.LayoutParams(-1, -1))
-                } catch (t: Throwable) {
-                    CrashLog.crumb("BrowserOverlay failed: ${t.message}")
-                    toast("Browser panel shuru nahi hua: ${t.message}")
-                }
-            }, delay)
+            try {
+                root.addView(BrowserOverlay(this), FrameLayout.LayoutParams(-1, -1))
+            } catch (t: Throwable) {
+                CrashLog.crumb("BrowserOverlay failed: ${t.message}")
+                toast("Browser panel shuru nahi hua: ${t.message}")
+            }
+        } else if (cur == "settings" || cur == "hub_ai" || cur == "hub_workspace") {
+            root.background = SettingsObsidian.obsidianBg()
+            root.addView(screen(), FrameLayout.LayoutParams(-1, -1))
         } else {
-            root.addView(AmbientView(this), FrameLayout.LayoutParams(-1, -1))
+            val isSubSet = SettingsObsidian.isSettingsRoute(cur)
+            if (isSubSet) root.background = SettingsObsidian.obsidianBg()
+            else root.addView(AmbientView(this), FrameLayout.LayoutParams(-1, -1))
             val col = lin().apply { fitsSystemWindows = false; clipToPadding = false }
-            if (!landscapeUi()) col.addView(header())
+            if (!landscapeUi() && !isSubSet) col.addView(header())
             col.addView(titleBar())
             col.addView(screen(), LinearLayout.LayoutParams(-1, 0, 1f))
             root.addView(col, FrameLayout.LayoutParams(-1, -1))
@@ -747,6 +748,24 @@ class MainActivity : Activity(), Brain.UI {
         "projmem" -> projMemScreen()
         "openrouter" -> openRouterScreen()
         "tasks" -> tasksScreen()
+        "agent" -> agentScreen()
+        "hub_ai" -> BlockAiVoice.build(
+            ctx = this,
+            onBack = { back() },
+            onNavigate = { dest -> go(dest) },
+            onToggleVoice = { power(); render(false) },
+            onRefresh = { render(false) }
+        )
+        "hub_workspace" -> BlockWorkspace.build(
+            ctx = this,
+            onBack = { back() },
+            onNavigate = { dest -> go(dest) },
+            onOpenBrowserHome = {
+                WebAgent.userLoad(WebAgent.HOME)
+                tab("home")
+                toast("ULTRON Browser: Google khul gaya")
+            }
+        )
         "set_ai" -> setAi()
         "set_char" -> setChar()
         "set_look" -> setLook()
@@ -926,20 +945,24 @@ class MainActivity : Activity(), Brain.UI {
             val to = minOf(rows.size, from + pageSize)
             for (index in from until to) {
                 val r = rows[index]
+                val isObsidian = SettingsObsidian.isSettingsRoute(cur)
                 val card = lin(false).apply {
-                    background = glass(12)
+                    background = if (isObsidian) SettingsObsidian.cardBg(radiusPx = dp(14).toFloat()) else glass(12)
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(7), dp(5), dp(6), dp(5))
+                    setPadding(dp(if (isObsidian) 10 else 7), dp(5), dp(if (isObsidian) 10 else 6), dp(5))
                     elevation = dp(2).toFloat()
                     isFocusable = true
                     isClickable = r.act != null
                 }
-                card.put(badgeIcon(r.icon, 32, r.danger), dp(32), dp(32), r = 6)
+                card.put(if (isObsidian) FrameLayout(this).apply {
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (r.danger) 0xFF3E1418.toInt() else SettingsObsidian.ICON_BG) }
+                    addView(IconView(this@MainActivity, r.icon, if (r.danger) 0xFFEF4444.toInt() else SettingsObsidian.ICON_TINT), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
+                } else badgeIcon(r.icon, 32, r.danger), dp(34), dp(34), r = 8)
                 val labels = lin().apply { gravity = Gravity.CENTER_VERTICAL }
-                labels.put(tv(r.title, 13f, if (r.danger) 0xFFEF4444.toInt() else Th.text, true).apply {
+                labels.put(tv(r.title, 13f, if (r.danger) 0xFFEF4444.toInt() else if (isObsidian) SettingsObsidian.TEXT_PRIMARY else Th.text, true).apply {
                     maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                 })
-                if (r.sub.isNotBlank()) labels.put(tv(r.sub, 9.8f, Th.mut).apply {
+                if (r.sub.isNotBlank()) labels.put(tv(r.sub, 9.8f, if (isObsidian) SettingsObsidian.TEXT_MUTED else Th.mut).apply {
                     maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                 })
                 card.put(labels, 0, -2, 1f, l = 6)
@@ -947,8 +970,8 @@ class MainActivity : Activity(), Brain.UI {
                     isChecked = r.sw == true; scaleX = 0.72f; scaleY = 0.72f
                     setOnCheckedChangeListener { _, v -> r.onSw?.invoke(v) }
                 }, -2, dp(34), l = 2)
-                else if (r.badge != null) card.put(tv(r.badge, 8f, if (r.badge == "ON") 0xFF22C55E.toInt() else Th.mut, true), -2, -2, l = 3)
-                else if (r.act != null) card.put(iv("chev", Th.ac), dp(12), dp(12), l = 3)
+                else if (r.badge != null) card.put(tv(r.badge, 8f, if (r.badge == "ON") 0xFF38E66E.toInt() else if (isObsidian) SettingsObsidian.TEXT_MUTED else Th.mut, true), -2, -2, l = 3)
+                else if (r.act != null) card.put(iv("chev", if (isObsidian) SettingsObsidian.TEXT_MUTED else Th.ac), dp(12), dp(12), l = 3)
                 r.act?.let { action -> card.setOnClickListener { action() } }
                 card.pressFx()
                 r.del?.let { action -> card.setOnLongClickListener { action(); true } }
@@ -961,7 +984,12 @@ class MainActivity : Activity(), Brain.UI {
                 ).apply { width = 0; height = dp(60); setMargins(dp(3), dp(3), dp(3), dp(3)) }
                 grid.addView(card, lp)
             }
-            root.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+            val scroll = ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            }
+            scroll.addView(grid, -1, -2)
+            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             if (pages > 1) {
                 val nav = lin(false).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(2), dp(8), dp(3)) }
                 nav.put(tv("‹  Previous", 10f, if (page > 0) Th.text else Th.mut, page > 0).apply {
@@ -1555,7 +1583,7 @@ class MainActivity : Activity(), Brain.UI {
             val right = lin().apply { setPadding(dp(4), dp(3), dp(4), dp(3)) }
             left.put(tv("Theme", 10f, Th.ac, true), b = 3)
             val themes = lin(false)
-            for ((label, icon) in listOf("Dark" to "moon", "Light" to "sun", "Auto" to "auto")) {
+            for ((label, _) in listOf("Dark" to "moon", "Light" to "sun", "Auto" to "auto")) {
                 val active = Store.s("theme", "Dark") == label
                 themes.put(tv(label, 9f, Th.text, active).apply {
                     gravity = Gravity.CENTER; background = glass(9, if (active) 0xFFFF5360.toInt() else Th.ac)
@@ -1739,45 +1767,77 @@ class MainActivity : Activity(), Brain.UI {
             val pages = ((sectionPages.size + perPage - 1) / perPage).coerceAtLeast(1)
             val page = pageByScreen["sections:$cur"]?.coerceIn(0, pages - 1) ?: 0
             pageByScreen["sections:$cur"] = page
+            val easeOut = android.view.animation.DecelerateInterpolator(1.6f)
+            val scroll = ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            }
             val grid = GridLayout(this).apply {
                 columnCount = 2; rowCount = 1; useDefaultMargins = false
                 alignmentMode = GridLayout.ALIGN_BOUNDS
-                setPadding(dp(6), dp(2), dp(6), dp(2))
+                setPadding(dp(8), dp(4), dp(8), dp(8))
             }
             for (idx in page * perPage until minOf(sectionPages.size, (page + 1) * perPage)) {
                 val (title, rows) = sectionPages[idx]
+                val isObsidian = SettingsObsidian.isSettingsRoute(cur)
                 val card = lin().apply {
-                    background = glass(12); setPadding(dp(6), dp(3), dp(6), dp(3)); elevation = dp(2).toFloat()
+                    background = if (isObsidian) SettingsObsidian.cardBg(radiusPx = dp(16).toFloat()) else glass(12)
+                    setPadding(dp(if (isObsidian) 12 else 8), dp(if (isObsidian) 9 else 5), dp(if (isObsidian) 12 else 8), dp(if (isObsidian) 7 else 5))
+                    elevation = dp(2).toFloat()
                 }
-                card.put(tv(title, 12f, Th.ac, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, b = 2)
-                rows.forEach { row ->
-                    val line = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(42); isFocusable = true; isClickable = row.act != null }
-                    line.put(badgeIcon(row.icon, 26, row.danger), dp(26), dp(26), r = 4)
+                if (Store.b("anim", true)) {
+                    card.alpha = 0f
+                    card.translationY = dp(10).toFloat()
+                    card.animate().alpha(1f).translationY(0f).setDuration(220)
+                        .setStartDelay(((idx - page * perPage) * 50L).coerceAtLeast(0L))
+                        .setInterpolator(easeOut).start()
+                }
+                val headCol = if (isObsidian) SettingsObsidian.ICON_TINT else Th.ac
+                val headBar = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+                headBar.put(tv(title, 11f, headCol, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; letterSpacing = 0.06f }, 0, -2, 1f)
+                headBar.put(View(this).apply { setBackgroundColor(if (isObsidian) SettingsObsidian.CRIMSON_STROKE else Th.ac) }, dp(20), dp(2))
+                card.put(headBar, b = 5)
+                rows.forEachIndexed { rIdx, row ->
+                    val line = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(44); isFocusable = true; isClickable = row.act != null }
+                    line.put(if (isObsidian) FrameLayout(this).apply {
+                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (row.danger) 0xFF3E1418.toInt() else SettingsObsidian.ICON_BG) }
+                        addView(IconView(this@MainActivity, row.icon, if (row.danger) 0xFFEF4444.toInt() else SettingsObsidian.ICON_TINT), FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER))
+                    } else badgeIcon(row.icon, 26, row.danger), dp(28), dp(28), r = 7)
                     val labels = lin().apply { gravity = Gravity.CENTER_VERTICAL }
-                    labels.put(tv(row.title, 12f, if (row.danger) 0xFFEF4444.toInt() else Th.text, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                    if (row.sub.isNotBlank()) labels.put(tv(row.sub, 9f, Th.mut).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                    line.put(labels, 0, -2, 1f, l = 4)
+                    labels.put(tv(row.title, 12f, if (row.danger) 0xFFEF4444.toInt() else if (isObsidian) SettingsObsidian.TEXT_PRIMARY else Th.text, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    if (row.sub.isNotBlank()) labels.put(tv(row.sub, 9.8f, if (isObsidian) SettingsObsidian.TEXT_MUTED else Th.mut).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    line.put(labels, 0, -2, 1f, l = 6)
                     if (row.sw != null) line.put(Switch(this).apply {
-                        isChecked = row.sw == true; scaleX = 0.62f; scaleY = 0.62f
+                        isChecked = row.sw == true; scaleX = 0.72f; scaleY = 0.72f
                         setOnCheckedChangeListener { _, checked -> row.onSw?.invoke(checked) }
-                    }, -2, dp(28), l = 1)
-                    else if (row.badge != null) line.put(tv(row.badge, 6.8f, if (row.badge == "ON" || row.badge == "Always ON") 0xFF22C55E.toInt() else Th.mut, true), -2, -2, l = 2)
-                    else if (row.act != null) line.put(iv("chev", Th.ac), dp(12), dp(12), l = 2)
+                    }, -2, dp(32), l = 2)
+                    else if (row.badge != null) line.put(tv(row.badge, 8.5f, if (row.badge == "ON" || row.badge == "Always ON") 0xFF38E66E.toInt() else if (isObsidian) SettingsObsidian.TEXT_MUTED else Th.mut, true).apply {
+                        background = shape(if (row.badge == "ON" || row.badge == "Always ON") 0x2638E66E else 0x26888888, 6, 0, 0)
+                        setPadding(dp(6), dp(2), dp(6), dp(2))
+                    }, -2, -2, l = 3)
+                    else if (row.act != null) line.put(iv("chev", if (isObsidian) SettingsObsidian.TEXT_MUTED else Th.ac), dp(12), dp(12), l = 3)
                     row.act?.let { action -> line.setOnClickListener { action() } }
                     line.pressFx()
                     row.del?.let { action -> line.setOnLongClickListener { action(); true } }
                     if (Store.b("anim", true)) {
-                        line.alpha = 0f; line.translationX = dp(14).toFloat()
-                        line.animate().alpha(1f).translationX(0f).setDuration(280).setStartDelay((card.childCount * 55L).coerceAtMost(330L)).start()
+                        line.alpha = 0f; line.translationX = dp(10).toFloat()
+                        line.animate().alpha(1f).translationX(0f).setDuration(220).setStartDelay((rIdx * 32L).coerceAtMost(180L)).setInterpolator(easeOut).start()
                     }
-                    card.addView(line, LinearLayout.LayoutParams(-1, dp(44)))
+                    card.addView(line, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2); bottomMargin = dp(2) })
+                    if (rIdx != rows.lastIndex) {
+                        card.addView(View(this).apply { setBackgroundColor(if (isObsidian) SettingsObsidian.DIVIDER else 0x1E7A63B8) },
+                            LinearLayout.LayoutParams(-1, dp(1)).apply { leftMargin = dp(35) })
+                    }
                 }
                 val lp = GridLayout.LayoutParams(GridLayout.spec(0), GridLayout.spec(idx - page * perPage, 1f)).apply {
-                    width = 0; height = -1; setMargins(dp(3), dp(3), dp(3), dp(3))
+                    width = 0; height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                    setGravity(Gravity.TOP or Gravity.FILL_HORIZONTAL)
+                    setMargins(dp(5), dp(4), dp(5), dp(4))
                 }
                 grid.addView(card, lp)
             }
-            root.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+            scroll.addView(grid, -1, -2)
+            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             if (pages > 1) {
                 val nav = lin(false).apply { gravity = Gravity.CENTER; setPadding(dp(6), dp(1), dp(6), dp(2)) }
                 nav.put(tv("‹  Previous", 9f, if (page > 0) Th.text else Th.mut, page > 0).apply {
@@ -1931,164 +1991,126 @@ class MainActivity : Activity(), Brain.UI {
     }
 
     private fun settingsScreen(): View {
-        val acc = SaraAccessibilityService.inst != null
-        val key = Store.s("key").isNotBlank()
-        if (landscapeUi()) {
-            val root = lin().apply { setPadding(dp(7), dp(2), dp(7), dp(3)) }
-            val cards = listOf(
-                bigCard("brain", "AI & Accounts", "Gemini, language, chat", if (key) "Key Saved" else "Key chahiye", key, false, "set_ai"),
-                bigCard("user", "Character & Voice", "Robot, male voice, memory", null, false, true, "set_char"),
-                bigCard("palette", "Appearance", "Themes and animations", Store.s("theme", "Dark"), false, false, "set_look"),
-                bigCard("access", "Phone & Messaging", "Control, WhatsApp, Termux", if (acc) "Enabled" else "Off", acc, false, "set_phone"),
-                bigCard("shield", "Privacy & Security", "Permissions and approval", "Secure", true, false, "set_priv"),
-                bigCard("info", "About ULTRON", "Version and updates", "v${ver()}", false, false, "about")
-            )
-            val grid = GridLayout(this).apply { columnCount = 2; rowCount = 3; useDefaultMargins = false; setPadding(0, dp(2), 0, dp(2)) }
-            cards.forEachIndexed { i, card ->
-                val lp = GridLayout.LayoutParams(GridLayout.spec(i / 2), GridLayout.spec(i % 2, 1f)).apply {
-                    width = 0; height = dp(66); setMargins(dp(3), dp(3), dp(3), dp(3))
-                }
-                grid.addView(card, lp)
+        val chShort = if (Updater.channel() == UpdateChannel.STABLE) "Stable" else "Beta"
+        return SettingsObsidian.build(
+            ctx = this,
+            releaseLabel = Updater.currentReleaseLabel(this),
+            versionName = ver(),
+            channelShort = chShort,
+            onBack = { tab("home") },
+            onNavigate = { dest -> go(dest) },
+            onCheckUpdate = { checkUpdate() },
+            onAutoUpdateChanged = { on ->
+                toast(if (on) "Auto Update ON ($chShort)" else "Auto Update OFF")
             }
-            root.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
-            val footer = lin(false).apply { gravity = Gravity.CENTER_VERTICAL; background = glass(10); setPadding(dp(8), dp(3), dp(8), dp(3)) }
-            footer.put(tv("ULTRON  •  Autonomous  •  Secure", 9f, Th.mut, true), 0, -2, 1f)
-            footer.put(tv("Update", 9f, -1, true).apply {
-                gravity = Gravity.CENTER; background = shape(0xFFD00018.toInt(), 12, Th.ac, 1); setPadding(dp(12), dp(5), dp(12), dp(5))
-                setOnClickListener { checkUpdate() }
-            }, -2, -2)
-            root.addView(footer)
-            return root
-        }
-        val sc = ScrollView(this).apply { clipChildren = false; clipToPadding = false }
-        val col = lin().apply { setPadding(dp(12), 0, dp(12), dp(16)) }
-        val hdr = ImageView(this).apply {
-            setImageResource(R.drawable.settings_header); adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_XY
-            background = shape(0xFF050000.toInt(), 18, Th.ac, 1); outlineProvider = ViewOutlineProvider.BACKGROUND; clipToOutline = true
-        }
-        col.put(hdr, -1, -2, b = 10)
-        val cards = listOf(
-            bigCard("brain", "AI & Accounts", "Gemini, OpenRouter, Language & Chat", if (key) "Key Saved" else "Key chahiye", key, false, "set_ai"),
-            bigCard("user", "Character & Conversation", "Robot, Male Voice, Operating Style & Memory", null, false, true, "set_char"),
-            bigCard("palette", "Appearance & Animation", "Themes, Backgrounds & Effects", Store.s("theme", "Dark") + " Theme", false, false, "set_look"),
-            bigCard("access", "Phone & Messaging", "Phone Control, Tasks, WhatsApp & Termux", if (acc) "Enabled" else "Off", acc, false, "set_phone"),
-            bigCard("shield", "Privacy & Security", "Permissions, Security & Confirmation", if (Privacy.locked()) "Locked" else "Secure", true, false, "set_priv"),
-            bigCard("info", "About ${name()} AI", "Version, Updates & More Info", "v${ver()}", false, false, "about"))
-        cards.forEachIndexed { i, v ->
-            if (Store.b("anim", true)) { v.alpha = 0f; v.translationY = dp(10).toFloat(); v.animate().alpha(1f).translationY(0f).setDuration(220).setStartDelay(i * 40L).start() }
-            col.put(v, b = 8)
-        }
-        val up = lin(false).apply { background = glass(18); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)); elevation = dp(3).toFloat() }
-        up.put(badgeIcon("sparkle", 40), dp(40), dp(40), r = 10)
-        val ut = lin()
-        ut.put(tv("${name()} AI", 16f, 0xFFFF4652.toInt(), true))
-        ut.put(tv("Autonomous • Secure • Task-focused", 10.5f, Th.mut))
-        up.put(ut, 0, -2, 1f)
-        up.put(tv("Check for Updates", 12f, -1, true).apply {
-            gravity = Gravity.CENTER; background = shape(0xFFD00018.toInt(), 18, 0xFFFF4652.toInt(), 1)
-            setPadding(dp(12), dp(8), dp(12), dp(8)); setOnClickListener { checkUpdate() }
-        }, -2, -2)
-        col.put(up, b = 10)
-        col.put(tv("Back to Home", 14f, Th.text, true).apply {
-            gravity = Gravity.CENTER; background = glass(22); setPadding(0, dp(12), 0, dp(12)); elevation = dp(3).toFloat()
-            setOnClickListener { tab("home") }
-        }, -1, -2, b = 6)
-        sc.addView(col)
-        return sc
+        )
     }
 
     private fun setAi(): View = sectionsView(listOf(
-        "GEMINI" to listOf(
-            Row("key", "Gemini API Key", if (Store.s("key").isBlank()) "Save nahi hai | Paste / Test / Save" else "Saved **** ${Store.s("key").takeLast(4)}", act = { keyDialog() }),
-            Row("globe", "Language", Store.s("lang", "Urdu"), act = { chooseSetting("Language", "lang", "Urdu", listOf("Urdu", "Hinglish", "Hindi", "English"), "Urdu") }),
-            Row("lock", "Language Lock", "Selected language hamesha active", badge = "Always ON"),
-            Row("chat", "Reply style", Store.s("style", "Short"), act = { go("chatpref") })),
-        "OPENROUTER" to listOf(
-            Row("globe", "OpenRouter API Key", if (Store.s("or_key").isBlank()) "Save nahi hai" else "Saved **** ${Store.s("or_key").takeLast(4)}", act = { openRouterKeyDialog() }),
-            Row("grid", "OpenRouter Model", Store.s("or_model", "openai/gpt-4o-mini"), act = {
-                ask("OpenRouter model ID", Store.s("or_model", "openai/gpt-4o-mini")) { if (it.isNotBlank()) Store.put("or_model", it.trim()); render(false) }
+        "AI ENGINE & AUTO-FALLBACK" to listOf(
+            Row("key", "Gemini API Key", if (Llm.hasGeminiKey()) "Saved **** ${Store.s("key").takeLast(4)}" else "Setup needed • Paste / Test / Save", badge = onOff(Llm.hasGeminiKey()), act = { keyDialog() }),
+            Row("globe", "OpenRouter API Key", if (Llm.hasOpenRouterKey()) "Saved **** ${Store.s("or_key").takeLast(4)}" else "Optional backup • Paste / Test", badge = onOff(Llm.hasOpenRouterKey()), act = { openRouterKeyDialog() }),
+            Row("sliders", "Primary Chat Engine", "${Store.s("chatProvider", "Gemini")}  •  ${Llm.activeEngineSummary()}", act = {
+                chooseSetting("Primary AI Engine", "chatProvider", "Gemini", listOf("Auto", "Gemini", "OpenRouter"), "Auto")
             }),
-            Row("bolt", "Test OpenRouter", "Key aur model check", act = { testOpenRouter(Store.s("or_key")) })),
-        "MADAD" to listOf(
-            Row("info", "Connection Test", "Gemini, internet aur logs", act = { go("diag") }))))
+            Row("bolt", "Auto-Fallback Router", "Switch automatically if one API hits limit", sw = Store.b("auto_fallback", true), onSw = { Store.put("auto_fallback", it) }),
+            Row("info", "Test All AI APIs", "Gemini REST, Live & OpenRouter health", act = { go("diag") })),
+        "AGENT, MODELS & LANGUAGE" to listOf(
+            Row("bolt", "Autonomous Agent Center", if (AgentCore.running) "Running now…" else "Goal → Plan → Tool → Verify", act = { go("agent") }),
+            Row("sparkle", "Agent Chat Mode", "Run real tools from typed chat", sw = Store.b("agent_chat", true), onSw = { Store.put("agent_chat", it) }),
+            Row("grid", "OpenRouter Model", Store.s("or_model", Llm.DEFAULT_OR_MODEL), act = { browseOpenRouterModels() }),
+            Row("globe", "Language", "${Store.s("lang", "Urdu")} • Lock Always ON", act = { chooseSetting("Language", "lang", "Urdu", listOf("Urdu", "Hinglish", "Hindi", "English"), "Urdu") }),
+            Row("chat", "Reply Style", Store.s("style", "Short"), act = { go("chatpref") }))))
 
     private fun setChar(): View = sectionsView(listOf(
-        "CHARACTER" to listOf(
-            Row("user", "Character", "Add, change, adjust", act = { go("avatar") }),
-            Row("grid", "Character Library", "Saved characters", act = { go("characters") }),
-            Row("sliders", "Adjust Character", "Zoom, jagah, hont", act = { go("charedit") })),
-        "VOICE & BEHAVIOUR" to listOf(
-            Row("volume", "Awaaz (ladki)", Store.s("voice", "Aoede"), act = { go("voice") }),
-            Row("wave", "Awaaz ka pitch", "Pitch ${Store.i("pitch", 100)}% | kam = zyada bhaari", act = { choosePitch() }),
-            Row("brain", "Operating style", "Neutral, professional, task-focused", act = { toast("ULTRON ka neutral professional mode active hai") })),
-        "PERSONALIZATION" to listOf(
-            Row("smile", "Naam (tumhara aur ULTRON ka)", Store.s("user").ifEmpty { "Set nahi" } + " | " + name(), act = { editProfile() })),
-        "MEMORY & DOCUMENTS" to listOf(
-            Row("clock", "Conversations save karo", "Memory chalu", sw = Store.b("memory", true), onSw = { Store.put("memory", it) }),
-            Row("brain", "Memory Core", "Yaadein, history", act = { go("memory") }),
-            Row("search", "Recall", "Kab kya kaha, dhoondo", act = { openDest("recall") }),
-            Row("book", "Documents", "PDF/text se sawal poochho", act = { go("docs") }))))
+        "AVATAR & CHARACTER" to listOf(
+            Row("user", "Character", "Add or change avatar", act = { go("avatar") }),
+            Row("grid", "Character Library", "Saved avatars", act = { go("characters") }),
+            Row("sliders", "Adjust Character", "Zoom, position & alignment", act = { go("charedit") })),
+        "VOICE & PROFILE" to listOf(
+            Row("volume", "Voice", Store.s("voice", "Aoede"), act = { go("voice") }),
+            Row("wave", "Voice Pitch", "${Store.i("pitch", 100)}% • lower = deeper", act = { choosePitch() }),
+            Row("smile", "Profile Name", "${Store.s("user").ifEmpty { "Set name" }} • ${name()}", act = { editProfile() }),
+            Row("clock", "Save Conversations", "Keep chat memory on device", sw = Store.b("memory", true), onSw = { Store.put("memory", it) }))))
 
     private fun setLook(): View = sectionsView(listOf(
-        "THEME & BACKGROUND" to listOf(
-            Row("monitor", "Display & Theme", Store.s("theme", "Dark") + " | " + Store.s("animMode", "Particles"), act = { go("display") }),
-            Row("palette", "Background", bgNames[Store.i("bg", 0).coerceIn(0, bgNames.lastIndex)], act = { chooseBackground() })),
-        "ANIMATION & EFFECTS" to listOf(
-            Row("sparkle", "Background Animation", "Character ke peeche effects", sw = Store.b("anim", true), onSw = { Store.put("anim", it) }),
+        "THEME & DISPLAY" to listOf(
+            Row("monitor", "Display & Theme", "${Store.s("theme", "Dark")} • ${Store.s("animMode", "Particles")}", act = { go("display") }),
+            Row("palette", "Background Style", bgNames[Store.i("bg", 0).coerceIn(0, bgNames.lastIndex)], act = { chooseBackground() })),
+        "ANIMATION & MOTION" to listOf(
+            Row("sparkle", "UI & Background Animations", "Smooth transitions & effects", sw = Store.b("anim", true), onSw = { Store.put("anim", it) }),
             Row("sliders", "Animation Style", Store.s("animMode", "Particles"), act = { chooseSetting("Animation Style", "animMode", "Particles", AnimModes.all, "Particles") }),
-            Row("bolt", "Edge Glow", "Sunte/bolte waqt screen ke kinare chamakte hain", sw = Store.b("edgeglow", true), onSw = { Store.put("edgeglow", it) }))))
+            Row("bolt", "Edge Glow", "Screen glow when listening/speaking", sw = Store.b("edgeglow", true), onSw = { Store.put("edgeglow", it) }))))
 
     private fun setPhone(): View {
         val acc = SaraAccessibilityService.inst != null
         return sectionsView(listOf(
             "PHONE CONTROL" to listOf(
-                Row("access", if (acc) "ULTRON Accessibility: Connected" else "Enable ULTRON Accessibility",
-                    if (acc) "Screen reading and verified controls ready" else "Android Settings khol kar ULTRON service ON karo",
+                Row("access", if (acc) "Accessibility: Connected" else "Enable Accessibility",
+                    if (acc) "Screen reading & verified controls ready" else "Turn ON ULTRON in Android Accessibility",
                     badge = onOff(acc), act = {
                         try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                         catch (_: Exception) { toast("Settings > Accessibility > Installed apps > ULTRON kholo") }
                     }),
-                Row("user", "Email / Gmail ID", Store.s("email").ifBlank { "Set nahi | browser sign-in par khud bharta hai (password save nahi hota)" },
-                    act = { ask("Apna email / Gmail ID", Store.s("email")) { Store.put("email", it.trim()); render(false) } }),
-                Row("check", "Phone control use karna", "Apps, typing, scroll, tasks", sw = Store.b("phone", true), onSw = { Store.put("phone", it) }),
-                Row("globe", "ULTRON Browser", "Dashboard ka browser agent: search, sites, sab yahin", act = { tab("home") }),
-                Row("user", "Google Sign in", "ULTRON Browser mein Google account", act = { tab("home"); WebAgent.userLoad("https://accounts.google.com/") }),
-                Row("plus", "Google Sign up", "Naya Google account yahin banao", act = { tab("home"); WebAgent.userLoad("https://accounts.google.com/signup") }),
-                Row("trash", "Browser data saaf karo", "Cookies aur saved pages hatao", danger = true, act = {
-                    try { android.webkit.CookieManager.getInstance().removeAllCookies(null); WebAgent.web?.clearCache(true); Store.put("bookmarks", "[]"); toast("Browser data saaf") }
-                    catch (_: Throwable) { toast("Saaf nahi ho saka") }
-                }),
-                Row("play", "Auto Tasks", "Multi-step tasks with approval", act = { go("tasks") }),
-                Row("lock", "Android Lock Screen", "Voice unlock disabled; Android security stays in control", badge = "Secure", act = { go("unlock") })),
-            "WHATSAPP & NOTIFICATIONS" to listOf(
-                Row("chat", "WhatsApp Assistant", when (Store.s("waauto", "Off")) { "Ask" -> "Draft bana kar approval maangega"; "Auto" -> "Enabled hone par limited auto-reply"; else -> "OFF" }, act = { go("wa") }),
-                Row("bell", "Message Reading", "Sirf poochne par padhti hai, kuch save nahi", badge = onOff(Store.b("msgread", false) && listenerOn()), act = {
+                Row("check", "Phone Control", "Apps, typing, scroll & tasks", sw = Store.b("phone", true), onSw = { Store.put("phone", it) }),
+                Row("play", "Auto Tasks", "Goal → Plan → Verify agent", act = { go("tasks") }),
+                Row("lock", "Android Lock Screen", "Security stays with Android", badge = "Secure", act = { go("unlock") })),
+            "MESSAGING & BROWSER" to listOf(
+                Row("chat", "WhatsApp Assistant", when (Store.s("waauto", "Off")) { "Ask" -> "Draft + approval"; "Auto" -> "Limited auto-reply"; else -> "OFF" }, act = { go("wa") }),
+                Row("bell", "Message Reading", "Read only when asked", badge = onOff(Store.b("msgread", false) && listenerOn()), act = {
                     if (!listenerOn()) { Store.put("msgread", true); startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                     else { Store.put("msgread", !Store.b("msgread", false)); if (!Store.b("msgread", false)) { Store.put("wahelper", false); Store.clearIncoming() }; render(false) }
-                })),
-            "WEBSITES" to listOf(
-                Row("globe", "Code Studio", "${Sites.list(this).size} projects | badi website, admin, app", act = { go("sites") })),
-            "TERMUX" to listOf(
-                Row("gear", "Termux", if (Termux.installed(this) && Termux.permitted(this)) "Connected" else "Setup chahiye", badge = onOff(Termux.installed(this) && Termux.permitted(this)), act = { go("termux") }))))
+                }),
+                Row("user", "Email / Gmail ID", Store.s("email").ifBlank { "Optional • Auto-fill only (no password saved)" },
+                    act = { ask("Email / Gmail ID", Store.s("email")) { Store.put("email", it.trim()); render(false) } }),
+                Row("trash", "Clear Browser Data", "Cookies, cache & bookmarks", danger = true, act = {
+                    try { android.webkit.CookieManager.getInstance().removeAllCookies(null); WebAgent.web?.clearCache(true); Store.put("bookmarks", "[]"); toast("Browser data cleared") }
+                    catch (_: Throwable) { toast("Could not clear browser data") }
+                }))))
     }
 
     private fun setPriv(): View = sectionsView(listOf(
-        "PRIVACY LOCK" to listOf(
-            Row("lock", "Privacy Lock", "ON = ULTRON phone, screen, messages ko bilkul nahi chhoo-ti", sw = Store.b("privlock", false),
-                onSw = { Store.put("privlock", it); toast(if (it) "Privacy Lock ON: ULTRON phone ko haath nahi lagayegi" else "Privacy Lock OFF") })),
-        "ULTRON KYA DEKHTI HAI" to listOf(
-            Row("info", "Kab kya dekhti hai (padho)", "Sirf zaroorat par, peeche se kuch nahi", act = { go("privinfo") }),
-            Row("clock", "Activity Log", "${Privacy.entries().size} entries | kab kya dekha ya kiya", act = { go("privlog") }),
-            Row("shield", "Protected apps", if (Privacy.userList().isEmpty()) "Bank, payment, password apps (pehle se)" else "Pehle se + " + Store.s("privblock").take(30), act = {
-                ask("Apni protected apps (package ka hissa, comma se alag). Bank/payment/password pehle se protected hain.", Store.s("privblock")) { Store.put("privblock", it.trim()); render(false) }
-            })),
-        "PERMISSIONS" to listOf(
-            Row("bolt", "Saari Permissions", "Mic, camera, gallery, notification, battery", act = { go("perms") })),
-        "CONFIRMATION" to listOf(
-            Row("check", "Send confirmation", "Message bhejne se pehle hamesha approval", badge = "Always ON"),
-            Row("play", "Final Post / Upload approval", "Post ya Upload se pehle hamesha confirm", badge = "Always ON")),
-        "DATA" to listOf(
-            Row("shield", "Privacy details", "Memory mitana, data kahan hai", act = { go("privacy") }))))
+        "SENTINEL POLICY GATE" to listOf(
+            Row("shield", "Sentinel Mode", Sentinel.statusSummary(), badge = Sentinel.mode().shortLabel, act = {
+                val modes = arrayOf(
+                    "Read-Only — Safe inspect only (blocks Write/Sensitive)",
+                    "Always Ask — Recommended (asks on Sensitive)",
+                    "Strict — Ask on both Write & Sensitive"
+                )
+                val curIdx = when (Sentinel.mode()) {
+                    SentinelMode.READ_ONLY -> 0
+                    SentinelMode.BALANCED -> 1
+                    SentinelMode.STRICT -> 2
+                }
+                AlertDialog.Builder(this).setTitle("Sentinel Mode")
+                    .setSingleChoiceItems(modes, curIdx) { d, which ->
+                        val picked = when (which) {
+                            0 -> SentinelMode.READ_ONLY
+                            2 -> SentinelMode.STRICT
+                            else -> SentinelMode.BALANCED
+                        }
+                        Sentinel.setMode(picked)
+                        d.dismiss()
+                        toast("Sentinel: ${picked.shortLabel}")
+                        render(false)
+                    }.setNegativeButton("Cancel", null).show()
+            }),
+            Row("check", "Ask on Write Actions", "Also prompt before notes, alarms & clicks",
+                sw = Sentinel.askOnWrite(), onSw = { Sentinel.setAskOnWrite(it) }),
+            Row("bell", "Pending Approvals", if (Sentinel.pending != null) "1 waiting • tap to review" else "All clear",
+                badge = if (Sentinel.pending != null) "WAIT" else "OK",
+                act = { if (!Sentinel.showPendingIfAny(this)) toast("Koi approval pending nahi hai") })),
+        "LOCK & ACCESS" to listOf(
+            Row("lock", "Privacy Lock", "Stop access to screen & messages", sw = Store.b("privlock", false),
+                onSw = { Store.put("privlock", it); toast(if (it) "Privacy Lock ON" else "Privacy Lock OFF") }),
+            Row("shield", "Protected Apps", if (Privacy.userList().isEmpty()) "Banks, payments & passwords blocked" else "Defaults + ${Store.s("privblock").take(26)}", act = {
+                ask("Protected app packages (comma-separated). Banks/payments/passwords stay protected.", Store.s("privblock")) { Store.put("privblock", it.trim()); render(false) }
+            }),
+            Row("bolt", "App Permissions", "Mic, camera, gallery & battery", act = { go("perms") })),
+        "LOGS & DATA" to listOf(
+            Row("clock", "Activity Log", "${Privacy.entries().size} recorded actions", act = { go("privlog") }),
+            Row("info", "How ULTRON Handles Data", "Read-only defaults & privacy rules", act = { go("privinfo") }),
+            Row("shield", "Memory & Data Controls", "Clear saved data & storage info", act = { go("privacy") }))))
 
     private fun privInfo(): View = rowsView(listOf(
         Row("mic", "Microphone", "Sirf jab tum mic dabao (voice session). Chalte waqt upar notification dikhti hai. Band karte hi band."),
@@ -2498,7 +2520,15 @@ class MainActivity : Activity(), Brain.UI {
                 Row("mic", "Microphone", if (hasMic()) "Permission available" else "Permission needed", badge = onOff(hasMic()), act = { askPerms() }),
                 Row("access", "Accessibility", if (SaraAccessibilityService.inst != null) "Connected" else "Open Android settings", badge = onOff(SaraAccessibilityService.inst != null), act = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }),
                 Row("bell", "Notification access", if (listenerOn()) "Connected" else "Open Android settings", badge = onOff(listenerOn()), act = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }),
-                Row("bolt", "Gemini Live test", "API key and live model test", act = {
+                Row("sparkle", "Test All AI APIs", "Gemini REST + OpenRouter + Agent", act = {
+                    val wait = AlertDialog.Builder(this).setTitle("Testing AI APIs").setMessage("Gemini REST, OpenRouter aur Agent check ho raha hai…").setNegativeButton("Close", null).create()
+                    wait.show()
+                    Thread {
+                        val result = try { Llm.testAll() } catch (e: Exception) { networkError(e) }
+                        hd.post { if (!isFinishing) { wait.dismiss(); AlertDialog.Builder(this).setTitle("AI Router Status").setMessage(result).setPositiveButton("OK", null).show() } }
+                    }.start()
+                }),
+                Row("bolt", "Gemini Live test", "API key and live voice model test", act = {
                     val key = Store.s("key").trim()
                     if (key.isEmpty()) { keyDialog() } else {
                         val wait = AlertDialog.Builder(this).setTitle("ULTRON test").setMessage("Gemini Live test chal raha hai…").setNegativeButton("Close", null).create()
@@ -2536,6 +2566,13 @@ class MainActivity : Activity(), Brain.UI {
                 gravity = Gravity.CENTER; background = glass(14); setPadding(dp(12), dp(11), dp(12), dp(11))
                 setOnClickListener { click() }
             }, b = 6)
+        }
+        btn("Test All AI APIs (Gemini + OpenRouter)") {
+            res.text = "Sab APIs check ho rahi hain..."
+            Thread {
+                val out = try { Llm.testAll() } catch (e: Exception) { networkError(e) }
+                hd.post { if (!isFinishing) res.text = out }
+            }.start()
         }
         btn("Gemini Live test karo") {
             val key = Store.s("key").trim()
@@ -2941,10 +2978,14 @@ class MainActivity : Activity(), Brain.UI {
         val rows = ArrayList<Row>()
         val c = Tasks.current
         if (Tasks.running && c != null) {
-            val last = synchronized(c.steps) { c.steps.lastOrNull() ?: "shuru ho raha hai..." }
-            rows.add(Row("play", "Chal raha hai: " + c.goal.take(60), last.take(90), badge = if (c.status == "paused") "WAIT" else "ON",
+            val last = synchronized(c.steps) { c.steps.lastOrNull() ?: "plan ban raha hai..." }
+            val prog = Tasks.planProgress(c)
+            rows.add(Row("play", "Chal raha hai: " + c.goal.take(54),
+                (if (prog.isNotBlank()) "$prog | " else "") + last.take(70),
+                badge = if (c.status == "paused") "WAIT" else "ON",
                 act = { taskViewId = c.id; go("taskview") }))
             if (c.status == "paused") rows.add(Row("check", "Resume (meri madad ho gayi)", c.summary.take(90), act = { Tasks.resume(); render(false) }))
+            else rows.add(Row("clock", "Task pause karo", "Beech mein rokne ke liye", act = { Tasks.pause(); render(false) }))
             rows.add(Row("power", "Task roko", danger = true, act = { Tasks.stop(); render(false) }))
         }
         val examples = listOf(
@@ -2952,19 +2993,138 @@ class MainActivity : Activity(), Brain.UI {
             "TikTok kholo aur meri gallery ki sabse nayi video upload karo. Achha caption aur hashtags khud likho.",
             "CapCut (na ho to Play Store se install karke) mein meri sabse nayi video kholo, auto captions aur ek achha filter lagao, phir export karo.")
         val hist = Tasks.history()
-        for (t in hist.take(10)) rows.add(Row(if (t.status == "done") "check" else "clock", t.goal.take(60),
-            fmt(t.start) + " | " + t.status, act = { taskViewId = t.id; go("taskview") }))
+        for (t in hist.take(10)) {
+            val prog = Tasks.planProgress(t)
+            rows.add(Row(if (t.status == "done") "check" else "clock", t.goal.take(60),
+                fmt(t.start) + " | " + t.status + (if (prog.isNotBlank()) " | $prog" else ""),
+                act = { taskViewId = t.id; go("taskview") }))
+        }
         for (ex in examples) rows.add(Row("sparkle", ex.take(60) + "...", "Tap karke shuru karo (badal sakte ho)",
             act = { ask("Task (badal sakte ho)", ex, true) { g -> if (g.isNotEmpty()) { toast(Tasks.start(this@MainActivity, g)); render(false) } } }))
-        rows.add(Row("info", "Zaroori", "Phone control (Accessibility) ON ho. Login, captcha ya OTP par ULTRON ruk kar tumse madad maangega; kaam ke baad Resume dabao. Final Post/Upload se pehle approval hamesha zaroori hai."))
-        return rowsView(rows, head)
+        rows.add(Row("info", "Zaroori", "Har task pehle Plan checklist banata hai, phir har UI action Verify karta hai. Sensitive actions (WhatsApp, calls, install, Termux) Sentinel Approval maangte hain."))
+        return rowsView(rows, head, rowsPerPage = 6)
+    }
+
+    // ---------------- autonomous agent command center ----------------
+    private fun agentScreen(): View {
+        val head = lin().apply {
+            background = SettingsObsidian.cardBg(radiusPx = dp(16).toFloat())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val topRow = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        val statusDot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (AgentCore.running) SettingsObsidian.DOT_ACCENT else if (Llm.hasAnyKey()) SettingsObsidian.DOT_ACTIVE else SettingsObsidian.DOT_IDLE)
+            }
+        }
+        topRow.put(statusDot, dp(8), dp(8), r = 6)
+        topRow.put(tv("Engine: ${Llm.activeEngineSummary()}  •  Sentinel: ${Sentinel.mode().shortLabel}", 11.5f, SettingsObsidian.TEXT_PRIMARY, true), 0, -2, 1f)
+        topRow.put(tv(if (AgentCore.running) "LIVE" else if (Llm.hasAnyKey()) "READY" else "SETUP", 9.5f, 0xFFFFFFFF.toInt(), true).apply {
+            background = SettingsObsidian.cardBg(if (AgentCore.running) SettingsObsidian.CRIMSON else if (Llm.hasAnyKey()) 0xFF1F4D2E.toInt() else 0xFF2D2D36.toInt(), SettingsObsidian.CARD_STROKE, dp(10).toFloat())
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+        }, -2, -2)
+        head.put(topRow, b = 8)
+
+        val inputRow = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
+        val goalEt = EditText(this).apply {
+            hint = "Goal likho: e.g. 'Check battery, set alarm 7am, summarize expenses'"
+            setHintTextColor(SettingsObsidian.TEXT_MUTED)
+            setTextColor(SettingsObsidian.TEXT_PRIMARY)
+            textSize = 13f
+            minLines = 1; maxLines = 3
+            background = SettingsObsidian.cardBg(0xFF101014.toInt(), SettingsObsidian.PILL_STROKE, dp(12).toFloat())
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+        }
+        inputRow.put(goalEt, 0, -2, 1f, r = 8)
+        val runBtn = tv(if (AgentCore.running) "Stop" else "Run Agent", 12.5f, 0xFFFFFFFF.toInt(), true).apply {
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            background = SettingsObsidian.cardBg(if (AgentCore.running) 0xFF7F1D1D.toInt() else SettingsObsidian.CRIMSON, SettingsObsidian.CRIMSON_STROKE, dp(14).toFloat())
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setOnClickListener {
+                if (AgentCore.running) {
+                    AgentCore.stop()
+                    toast("Agent stopping…")
+                } else {
+                    val g = goalEt.text.toString().trim()
+                    if (g.isEmpty()) toast("Pehle koi goal likho")
+                    else {
+                        toast(AgentCore.start(this@MainActivity, g))
+                        goalEt.setText("")
+                        render(false)
+                    }
+                }
+            }
+        }
+        inputRow.put(runBtn, -2, -2)
+        head.put(inputRow)
+
+        val rows = ArrayList<Row>()
+        rows.add(Row("sparkle", "Autonomous Chat Agent", "Typed chat runs real Sentinel-gated tools", sw = Store.b("agent_chat", true), onSw = { Store.put("agent_chat", it); render(false) }))
+        rows.add(Row("key", "AI Engine & Fallback", Llm.activeEngineSummary(), act = { go("set_ai") }))
+
+        val active = AgentCore.current
+        if (active != null) {
+            rows.add(Row(if (active.status == "done") "check" else if (active.status == "running") "bolt" else "info",
+                "Latest: ${active.goal.take(54)}",
+                active.finalAnswer.ifBlank { active.status }.replace("\n", " • ").take(90),
+                badge = active.status.uppercase()))
+            val traceSnap = synchronized(active.trace) { ArrayList(active.trace.takeLast(4)) }
+            for (s in traceSnap.reversed()) {
+                val ic = when (s.kind) { "tool" -> "bolt"; "verify" -> "check"; "error" -> "power"; "final" -> "star"; else -> "clock" }
+                rows.add(Row(ic, "${s.step}. ${s.title}", s.detail.take(86)))
+            }
+        }
+
+        val presets = listOf(
+            "Device Status Brief" to "Check my device status, reminders, and today's expense summary, then give me a short Urdu briefing.",
+            "Habits & Expenses" to "Show my habits summary and expense summary, and suggest one practical improvement.",
+            "Morning Alarm & Note" to "List my reminders and save a note that today's priority is building ULTRON cleanly.",
+            "Screen Control Task" to "Open Auto Tasks for multi-step app automation"
+        )
+        for ((title, prompt) in presets) {
+            rows.add(Row("play", "Preset: $title", prompt.take(66) + "…", act = {
+                if (title == "Screen Control Task") go("tasks")
+                else { toast(AgentCore.start(this@MainActivity, prompt)); render(false) }
+            }))
+        }
+
+        val hist = AgentCore.history().filter { it.id != active?.id }.take(4)
+        for (h in hist) {
+            rows.add(Row(if (h.status == "done") "check" else "clock", h.goal.take(56), "${h.status} • ${h.provider.ifBlank { "Agent" }}"))
+        }
+        return rowsView(rows, head, compact = true, rowsPerPage = 6)
     }
 
     private fun taskView(): View {
         val t = if (Tasks.current?.id == taskViewId) Tasks.current else Tasks.history().firstOrNull { it.id == taskViewId }
         if (t == null) return rowsView(listOf(Row("info", "Task nahi mila")))
         val rows = ArrayList<Row>()
-        rows.add(Row(if (t.status == "done") "check" else "info", t.goal.take(100), t.status + (if (t.summary.isNotBlank()) " | " + t.summary.take(100) else "")))
+        val prog = Tasks.planProgress(t)
+        rows.add(Row(if (t.status == "done") "check" else "info", t.goal.take(100),
+            t.status + (if (prog.isNotBlank()) " | $prog" else "") + (if (t.summary.isNotBlank()) " | " + t.summary.take(80) else "")))
+        if (Tasks.running && Tasks.current?.id == t.id) {
+            if (t.status == "paused") rows.add(Row("check", "Resume Task", "Aage badhao", act = { Tasks.resume(); render(false) }))
+            else rows.add(Row("clock", "Pause Task", "Thodi der roko", act = { Tasks.pause(); render(false) }))
+            rows.add(Row("power", "Stop Task", danger = true, act = { Tasks.stop(); render(false) }))
+        }
+        val planSnap = synchronized(t.plan) { ArrayList(t.plan) }
+        for (p in planSnap) {
+            val badge = when (p.status) {
+                "done" -> "DONE"
+                "running" -> "RUN"
+                "failed" -> "FAIL"
+                else -> "WAIT"
+            }
+            val ic = when (p.status) {
+                "done" -> "check"
+                "running" -> "play"
+                "failed" -> "power"
+                else -> "clock"
+            }
+            rows.add(Row(ic, "Plan ${p.index}: ${p.title.take(80)}", if (p.status == "running") "Abhi chal raha hai" else p.status, badge = badge))
+        }
         val st = synchronized(t.steps) { ArrayList(t.steps) }
         for (i in st.indices.reversed()) rows.add(Row("chev", st[i].take(130)))
         if (st.isEmpty()) rows.add(Row("clock", "Abhi koi step nahi"))
@@ -2984,15 +3144,31 @@ class MainActivity : Activity(), Brain.UI {
 
     private var verTaps = 0
     private fun about(): View {
-        val head = lin().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        head.put(LogoBox(), dp(84), dp(84), t = 6, b = 8)
-        head.put(tv("${name()} AI Assistant", 18f, Th.text, true).apply { gravity = Gravity.CENTER })
         val code = Updater.currentVersionCode(this)
+        val relLabel = Updater.currentReleaseLabel(this)
         val certShort = Updater.installedCertSha256(this).take(16).ifBlank { "unavailable" }
-        head.put(tv("Version ${ver()} (build $code) • ${Updater.channel().label}", 12f, Th.mut).apply { gravity = Gravity.CENTER }, b = 6)
+        val head = lin(false).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = SettingsObsidian.cardBg(radiusPx = dp(16).toFloat())
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setOnClickListener {
+                verTaps++
+                if (verTaps >= 5) { verTaps = 0; go("advanced") }
+                else if (verTaps >= 3) toast("${5 - verTaps} taps left for Advanced")
+            }
+        }
+        head.put(LogoBox(), dp(50), dp(50), r = 12)
+        val meta = lin()
+        meta.put(tv("${name()} AI Assistant", 16f, SettingsObsidian.TEXT_PRIMARY, true))
+        meta.put(tv("$relLabel  •  v${ver()} (build $code)  •  ${Updater.channel().label}", 11.5f, SettingsObsidian.TEXT_MUTED))
+        head.put(meta, 0, -2, 1f)
+        head.put(tv(relLabel, 11f, 0xFFFFFFFF.toInt(), true).apply {
+            background = SettingsObsidian.cardBg(SettingsObsidian.CRIMSON, SettingsObsidian.CRIMSON_STROKE, dp(16).toFloat())
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }, -2, -2)
         return rowsView(listOf(
             Row("sparkle", "Check for Updates", Updater.lastCheckSummary(), act = { checkUpdate() }),
-            Row("sliders", "Update Channel", "${Updater.channel().label} | Tap to switch Beta / Stable", act = {
+            Row("sliders", "Update Channel", "${Updater.channel().label} • tap to switch", act = {
                 val opts = arrayOf("Beta (Prerelease - auto builds)", "Stable (Production - approved releases)")
                 val curIdx = if (Updater.channel() == UpdateChannel.STABLE) 1 else 0
                 AlertDialog.Builder(this).setTitle("Update Channel")
@@ -3003,16 +3179,11 @@ class MainActivity : Activity(), Brain.UI {
                         render(false)
                     }.setNegativeButton("Cancel", null).show()
             }),
-            Row("globe", "GitHub Releases kholo", Updater.repo(), act = { Updater.openReleasesPage(this) }),
-            Row("gear", "GitHub repo badlo", Updater.repo(), act = { askRepo { render(false) } }),
-            Row("clock", "Auto update check", "App kholte hi ${Updater.channel().id} update check (har 6 ghante)", sw = Store.b("autoupd", true), onSw = { Store.put("autoupd", it) }),
-            Row("lock", "App Identity & Signer", "$packageName | Cert SHA-256: $certShort…"),
-            Row("user", "Banane wala", "Usman (ULTRON ke creator)"),
-            Row("info", "Version", "${ver()} (build $code) | 5 baar tap = Advanced", act = {
-                verTaps++
-                if (verTaps >= 5) { verTaps = 0; go("advanced") } else if (verTaps >= 3) toast("${5 - verTaps} baar aur")
-            }),
-            Row("bolt", "ULTRON ke features", "Manifest-verified OTA Updates, Alarms/Reminders, System Controls, Translator, Call Helper, Tracker, Routines, OCR, Widget/Bubble, Auto Tasks, Recall, Documents, Termux, Browser & Memory")), head)
+            Row("clock", "Auto Update Check", "Check every 6h on app open", sw = Store.b("autoupd", true), onSw = { Store.put("autoupd", it) }),
+            Row("globe", "GitHub Releases", Updater.repo(), act = { Updater.openReleasesPage(this) }),
+            Row("lock", "App Identity & Signer", "$packageName • ${certShort}…"),
+            Row("user", "Repository & Creator", "${Updater.repo()} • Built by Usman", act = { askRepo { render(false) } })
+        ), head, rowsPerPage = 6)
     }
 
     private fun LogoBox(): View = ImageView(this).apply {

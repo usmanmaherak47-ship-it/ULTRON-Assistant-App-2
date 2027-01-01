@@ -60,6 +60,7 @@ object WebAgent {
     @Volatile var progress = 100
     @Volatile var onProgress: ((Int) -> Unit)? = null
     @Volatile var onUrl: ((String) -> Unit)? = null
+    @Volatile var onNeedWeb: ((String) -> Unit)? = null
     /** Aakhri main-frame error (khali = theek). Preview/open iski madad se asli natija batate hain. */
     @Volatile var lastError: String? = null
 
@@ -367,7 +368,12 @@ object WebAgent {
     fun userLoad(raw: String) {
         val u = normalize(raw)
         note("Khol raha: " + host(u))
-        main.post { loading = true; web?.loadUrl(u) }
+        main.post {
+            loading = true
+            val existing = web
+            if (existing != null) existing.loadUrl(u)
+            else onNeedWeb?.invoke(u)
+        }
     }
 
     private fun js(script: String, timeoutMs: Long = 6000): String {
@@ -562,7 +568,8 @@ object WebAgent {
 class BrowserOverlay(private val act: Context) : FrameLayout(act) {
     private val dn = resources.displayMetrics.density
     private fun dp(v: Float) = (v * dn).toInt()
-    private val web: WebView = WebAgent.ensure(act)
+    private var web: WebView? = WebAgent.web
+    private val placeholder = TextView(act)
     private val urlBox = EditText(act)
     private val prog = View(act)
     private val spots = LinkedHashMap<String, TextView>()
@@ -571,6 +578,29 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
     private val virtualZoom = 2.2f   // page ko bada viewport milta hai, phir chhota dikhta hai: scroll kam
     private val progCb: (Int) -> Unit = { p -> post { setProgress(p) } }
     private val urlCb: (String) -> Unit = { u -> post { if (!urlBox.hasFocus()) urlBox.setText(u) } }
+    private val needWebCb: (String) -> Unit = { u -> post { ensureWeb().loadUrl(u) } }
+
+    private fun ensureWeb(): WebView {
+        val existing = web
+        if (existing != null) {
+            if (existing.parent !== this) {
+                (existing.parent as? ViewGroup)?.removeView(existing)
+                addView(existing, 0, LayoutParams(10, 10))
+            }
+            placeholder.visibility = View.GONE
+            existing.visibility = View.VISIBLE
+            relayout()
+            return existing
+        }
+        val created = WebAgent.ensure(act)
+        web = created
+        (created.parent as? ViewGroup)?.removeView(created)
+        addView(created, 0, LayoutParams(10, 10))
+        placeholder.visibility = View.GONE
+        created.visibility = View.VISIBLE
+        relayout()
+        return created
+    }
 
     private fun hot(id: String, label: String, click: () -> Unit) {
         val t = TextView(act).apply {
@@ -597,8 +627,21 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
 
     init {
         clipChildren = false
-        (web.parent as? ViewGroup)?.removeView(web)
-        addView(web, LayoutParams(10, 10))
+        placeholder.apply {
+            gravity = Gravity.CENTER
+            setBackgroundColor(0xFF080204.toInt())
+            setTextColor(0xFFFF8A95.toInt())
+            textSize = 13f
+            text = "ULTRON Browser\nTap to browse"
+            isClickable = true
+            setOnClickListener { ensureWeb().loadUrl(WebAgent.HOME) }
+        }
+        addView(placeholder, LayoutParams(10, 10))
+        web?.let { w ->
+            (w.parent as? ViewGroup)?.removeView(w)
+            addView(w, 0, LayoutParams(10, 10))
+            placeholder.visibility = View.GONE
+        }
         urlBox.apply {
             setSingleLine()
             setTextColor(Color.WHITE)
@@ -610,8 +653,8 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
             background = ColorDrawable(0xFF0B0406.toInt())
             imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setText(web.url ?: WebAgent.HOME)
-            setOnEditorActionListener { v, actionId, _ ->
+            setText(web?.url ?: WebAgent.HOME)
+            setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) { go(); true } else false
             }
         }
@@ -621,31 +664,34 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
         prog.scaleX = 0f
         addView(prog, LayoutParams(10, 10))
 
-        hot("back", "Back") { if (web.canGoBack()) web.goBack() else WebAgent.note("Peeche koi page nahi") }
-        hot("fwd", "Next") { if (web.canGoForward()) web.goForward() else WebAgent.note("Aage koi page nahi") }
-        hot("reload", "Reload") { WebAgent.loading = true; web.reload(); WebAgent.note("Reload") }
-        hot("home", "Home") { WebAgent.userLoad(WebAgent.HOME) }
+        hot("back", "Back") { val w = web; if (w != null && w.canGoBack()) w.goBack() else WebAgent.note("Peeche koi page nahi") }
+        hot("fwd", "Next") { val w = web; if (w != null && w.canGoForward()) w.goForward() else WebAgent.note("Aage koi page nahi") }
+        hot("reload", "Reload") { val w = ensureWeb(); WebAgent.loading = true; w.reload(); WebAgent.note("Reload") }
+        hot("home", "Home") { ensureWeb().loadUrl(WebAgent.HOME) }
         hot("star", "Saved") { bookmarks() }
         hot("dl", "Files") { openDownloads() }
-        hot("full", "Full") { toggleFull() }
+        hot("full", "Full") { ensureWeb(); toggleFull() }
         hot("go", "Go") { go() }
-        hot("sh_home", "Home") { WebAgent.userLoad(WebAgent.HOME) }
-        hot("sh_yt", "YouTube") { WebAgent.userLoad("https://m.youtube.com") }
-        hot("sh_gpt", "ChatGPT") { WebAgent.userLoad("https://chatgpt.com") }
+        hot("sh_home", "Home") { ensureWeb().loadUrl(WebAgent.HOME) }
+        hot("sh_yt", "YouTube") { ensureWeb().loadUrl("https://m.youtube.com") }
+        hot("sh_gpt", "ChatGPT") { ensureWeb().loadUrl("https://chatgpt.com") }
         hot("sh_plus", "+") { bookmarks() }
         hot("w_min", "–") { if (expanded) toggleFull() }
-        hot("w_max", "▢") { toggleFull() }
+        hot("w_max", "▢") { ensureWeb(); toggleFull() }
         hot("w_close", "Exit") { if (expanded) toggleFull() else WebAgent.userLoad(WebAgent.HOME) }
     }
 
     private fun go() {
         val raw = urlBox.text.toString()
-        WebAgent.userLoad(raw)
+        val u = WebAgent.normalize(raw)
+        val w = ensureWeb()
+        WebAgent.loading = true
+        w.loadUrl(u)
         urlBox.clearFocus()
         try {
             (act.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(urlBox.windowToken, 0)
         } catch (_: Throwable) { }
-        web.requestFocus()
+        w.requestFocus()
     }
 
     private fun toggleFull() {
@@ -674,10 +720,11 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
         AlertDialog.Builder(act).setTitle("ULTRON Browser - Saved pages")
             .setItems(titles.toTypedArray()) { _, which ->
                 if (which == 0) {
-                    val u = web.url ?: return@setItems
+                    val w = web ?: return@setItems
+                    val u = w.url ?: return@setItems
                     val n = JSONArray()
                     for (i in 0 until arr.length()) if (arr.optJSONObject(i)?.optString("u") != u) n.put(arr.get(i))
-                    n.put(JSONObject().put("t", web.title ?: u).put("u", u))
+                    n.put(JSONObject().put("t", w.title ?: u).put("u", u))
                     Store.put("bookmarks", n.toString())
                     Toast.makeText(act, "Page save ho gaya", Toast.LENGTH_SHORT).show()
                 } else if (which == 1) {
@@ -725,9 +772,12 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
             isClickable = false
             val pw = ((1510f - 1050f) * sx).toInt()
             val ph = ((678f - 307f) * sy).toInt()
-            place(web, (1050f * sx).toInt(), (307f * sy).toInt(), (pw * virtualZoom).toInt(), (ph * virtualZoom).toInt())
-            web.pivotX = 0f; web.pivotY = 0f
-            web.scaleX = 1f / virtualZoom; web.scaleY = 1f / virtualZoom
+            place(placeholder, (1050f * sx).toInt(), (307f * sy).toInt(), pw, ph)
+            web?.let { w ->
+                place(w, (1050f * sx).toInt(), (307f * sy).toInt(), (pw * virtualZoom).toInt(), (ph * virtualZoom).toInt())
+                w.pivotX = 0f; w.pivotY = 0f
+                w.scaleX = 1f / virtualZoom; w.scaleY = 1f / virtualZoom
+            }
             art(urlBox, 1105f, 200f, 1422f, 235f)
             art(prog, 1050f, 304f, 1510f, 307f)
             val r = mapOf(
@@ -760,8 +810,11 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
             val tb = dp(46f)
             val m = dp(4f)
             val bw = dp(48f)
-            place(web, 0, tb + m, width, height - tb - m)
-            web.scaleX = 1f; web.scaleY = 1f
+            place(placeholder, 0, tb + m, width, height - tb - m)
+            web?.let { w ->
+                place(w, 0, tb + m, width, height - tb - m)
+                w.scaleX = 1f; w.scaleY = 1f
+            }
             place(prog, 0, tb, width, dp(2.5f))
             val left = listOf("back", "fwd", "reload", "home")
             var x = m
@@ -782,7 +835,8 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
         super.onAttachedToWindow()
         WebAgent.onProgress = progCb
         WebAgent.onUrl = urlCb
-        web.url?.let { if (!urlBox.hasFocus()) urlBox.setText(it) }
+        WebAgent.onNeedWeb = needWebCb
+        web?.url?.let { if (!urlBox.hasFocus()) urlBox.setText(it) }
         setProgress(WebAgent.progress)
         post { relayout() }
     }
@@ -790,6 +844,7 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
     override fun onDetachedFromWindow() {
         if (WebAgent.onProgress === progCb) WebAgent.onProgress = null
         if (WebAgent.onUrl === urlCb) WebAgent.onUrl = null
+        if (WebAgent.onNeedWeb === needWebCb) WebAgent.onNeedWeb = null
         super.onDetachedFromWindow()
     }
 }

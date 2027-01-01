@@ -17,8 +17,18 @@ import java.util.concurrent.TimeUnit
  * Gemini (text) har step mein agla action chunta hai; action Actions.run se chalta hai.
  */
 object Tasks {
-    class Task(val id: Long, val goal: String, var status: String, var summary: String,
-               val start: Long, var end: Long, val steps: ArrayList<String>)
+    data class PlanStep(val index: Int, val title: String, var status: String = "pending", var note: String = "")
+
+    class Task(
+        val id: Long,
+        val goal: String,
+        var status: String,
+        var summary: String,
+        val start: Long,
+        var end: Long,
+        val steps: ArrayList<String>,
+        val plan: ArrayList<PlanStep> = ArrayList()
+    )
 
     @Volatile var current: Task? = null
     @Volatile var listener: (() -> Unit)? = null
@@ -41,8 +51,14 @@ object Tasks {
                 val st = ArrayList<String>()
                 val sa = o.optJSONArray("steps")
                 if (sa != null) for (k in 0 until sa.length()) st.add(sa.optString(k))
+                val pl = ArrayList<PlanStep>()
+                val pa = o.optJSONArray("plan")
+                if (pa != null) for (k in 0 until pa.length()) {
+                    val po = pa.optJSONObject(k) ?: continue
+                    pl.add(PlanStep(po.optInt("i", k + 1), po.optString("t"), po.optString("s", "pending"), po.optString("n")))
+                }
                 out.add(Task(o.optLong("id"), o.optString("goal"), o.optString("status"), o.optString("summary"),
-                    o.optLong("start"), o.optLong("end"), st))
+                    o.optLong("start"), o.optLong("end"), st, pl))
             }
         } catch (e: Exception) { }
         return out
@@ -55,8 +71,14 @@ object Tasks {
             for (i in 0 until a.length()) if (a.getJSONObject(i).optLong("id") != t.id) n.put(a.get(i))
             val st = JSONArray()
             for (s in t.steps.takeLast(120)) st.put(s)
+            val pl = JSONArray()
+            synchronized(t.plan) {
+                for (p in t.plan) {
+                    pl.put(JSONObject().put("i", p.index).put("t", p.title).put("s", p.status).put("n", p.note))
+                }
+            }
             n.put(JSONObject().put("id", t.id).put("goal", t.goal).put("status", t.status).put("summary", t.summary)
-                .put("start", t.start).put("end", t.end).put("steps", st))
+                .put("start", t.start).put("end", t.end).put("steps", st).put("plan", pl))
             val m = JSONArray()
             for (i in maxOf(0, n.length() - 30) until n.length()) m.put(n.get(i))
             file().writeText(m.toString())
@@ -79,7 +101,7 @@ object Tasks {
         if (g.isEmpty()) return "task khali hai"
         if (running) return "Pehle se ek task chal raha hai: ${current?.goal?.take(60)}. Pehle usse roko ya khatam hone do."
         if (SaraAccessibilityService.inst == null) return "Phone control (Accessibility) OFF hai. Settings > Permissions se ON karo."
-        if (Store.s("key").isBlank()) return "Pehle Gemini API key daalo"
+        if (!Llm.hasAnyKey()) return "Pehle Settings → AI & Accounts mein Gemini ya OpenRouter API key daalo"
         val app = ctx.applicationContext
         val t = Task(System.currentTimeMillis(), g, "running", "", System.currentTimeMillis(), 0L, ArrayList())
         current = t
@@ -97,12 +119,93 @@ object Tasks {
 
     fun stop() { stopFlag = true; paused = false }
 
-    fun resume() { paused = false; changed() }
+    fun pause() {
+        val t = current ?: return
+        if (!running || paused) return
+        paused = true
+        t.status = "paused"
+        t.summary = "User ne pause kiya"
+        saveTask(t)
+        changed()
+    }
+
+    fun resume() {
+        val t = current
+        paused = false
+        if (t != null && t.status == "paused") {
+            t.status = "running"
+            t.summary = ""
+            saveTask(t)
+        }
+        changed()
+    }
+
+    fun planProgress(t: Task): String = synchronized(t.plan) {
+        if (t.plan.isEmpty()) "" else "${t.plan.count { it.status == "done" }}/${t.plan.size} plan steps"
+    }
+
+    fun formatPlan(t: Task): String = synchronized(t.plan) {
+        if (t.plan.isEmpty()) return "(no plan yet)"
+        t.plan.joinToString("\n") { p ->
+            val tag = when (p.status) {
+                "done" -> "[DONE]"
+                "running" -> "[RUNNING]"
+                "failed" -> "[FAILED]"
+                "skipped" -> "[SKIP]"
+                else -> "[PENDING]"
+            }
+            "${p.index}. $tag ${p.title}"
+        }
+    }
+
+    /** Pure Kotlin parser converting planner LLM output into an ordered checklist (unit-testable). */
+    fun parsePlan(raw: String?, fallbackGoal: String): List<PlanStep> {
+        val out = ArrayList<PlanStep>()
+        val cleaned = raw.orEmpty().trim()
+        if (cleaned.isNotEmpty()) {
+            var s = cleaned
+            if (s.startsWith("```")) {
+                s = s.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+            }
+            val a = s.indexOf('{')
+            val b = s.lastIndexOf('}')
+            if (a >= 0 && b > a) {
+                try {
+                    val obj = JSONObject(s.substring(a, b + 1))
+                    val arr = obj.optJSONArray("steps")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val title = arr.optString(i).trim().take(110)
+                            if (title.isNotEmpty()) out.add(PlanStep(out.size + 1, title, "pending"))
+                        }
+                    }
+                } catch (_: Throwable) { }
+            }
+            if (out.isEmpty()) {
+                cleaned.lines()
+                    .map { it.trim().replace(Regex("^(\\d+[.)]|[-*•])\\s*"), "").trim() }
+                    .filter { it.length >= 4 && !it.startsWith("{") && !it.startsWith("}") }
+                    .take(7)
+                    .forEach { out.add(PlanStep(out.size + 1, it.take(110), "pending")) }
+            }
+        }
+        if (out.isEmpty()) {
+            val g = fallbackGoal.trim().take(60)
+            out.add(PlanStep(1, "Open target app and inspect screen", "pending"))
+            out.add(PlanStep(2, "Complete goal: $g", "pending"))
+            out.add(PlanStep(3, "Verify final result before finishing", "pending"))
+        }
+        return out.take(7)
+    }
 
     fun statusText(): String {
         val t = current ?: return "koi task nahi chal raha"
         val last = synchronized(t.steps) { t.steps.takeLast(4).joinToString("\n") }
-        return "Task: ${t.goal}\nStatus: ${t.status}${if (t.summary.isNotBlank()) " - " + t.summary else ""}\nAakhri steps:\n$last"
+        val prog = planProgress(t)
+        return "Task: ${t.goal}\nStatus: ${t.status}" +
+            (if (prog.isNotBlank()) " ($prog)" else "") +
+            (if (t.summary.isNotBlank()) " - " + t.summary else "") +
+            "\nPlan:\n${formatPlan(t)}\nAakhri steps:\n$last"
     }
 
     private fun finish(ctx: Context, t: Task, status: String, summary: String) {
@@ -141,9 +244,9 @@ object Tasks {
         val ask = if (Store.b("taskconfirm", true))
             "FINAL PUBLISH RULE: Public ya na-wapas-hone wali aakhri action (Post, Publish, Upload, Create channel, Send, Submit, Save changes) dabane se PEHLE ek baar need_user se poochho ('X kar doon?') aur resume ke baad hi dabao. Us ke baad dobara mat poochho."
         else "Final publish/post/upload se pehle user ki approval hamesha zaroor lo."
-        return """You are ULTRON's task agent. You operate an Android phone for $me through an accessibility tool. You work step by step toward the GOAL.
-Each turn you receive: GOAL, NOTES, recent STEP history and the current SCREEN as a numbered list ("#N [kind] text @x,y"). Answer with ONE JSON object only:
-{"thought":"short reason","action":"<name>","args":{...}}
+        return """You are ULTRON's task agent. You operate an Android phone for $me through an accessibility tool. You work step by step toward the GOAL following your PLAN CHECKLIST.
+Each turn you receive: GOAL, PLAN CHECKLIST, NOTES, recent STEP history and the current SCREEN as a numbered list ("#N [kind] text @x,y"). Answer with ONE JSON object only:
+{"thought":"short reason","plan_step":1,"step_done":false,"action":"<name>","args":{...}}
 ACTIONS:
 - open_app {name} - open an installed app by label (YouTube, TikTok, CapCut, ChatGPT, Claude, Chrome, Gallery, Play Store...)
 - read_screen {} - re-read the screen (you already get it every turn; use after wait)
@@ -232,23 +335,82 @@ $facts"""
         return true
     }
 
+    private fun generatePlan(t: Task) {
+        val model = Store.s("agentmodel", Llm.DEFAULT_TEXT_MODEL).ifEmpty { Llm.DEFAULT_TEXT_MODEL }
+        val prompt = """Break this Android phone goal into 3 to 6 short ordered execution steps.
+Goal: ${t.goal}
+Return ONLY JSON: {"steps":["step 1","step 2","step 3"]}"""
+        val raw = try {
+            Llm.ask("You are ULTRON's planner. Output concise JSON only.", listOf("user" to prompt), 450, true, null, model)
+        } catch (_: Throwable) { null }
+        val parsed = parsePlan(raw, t.goal)
+        synchronized(t.plan) {
+            t.plan.clear()
+            t.plan.addAll(parsed)
+            t.plan.firstOrNull()?.status = "running"
+        }
+        saveTask(t)
+        addStep(t, "PLAN READY (${parsed.size} steps): " + parsed.joinToString(" → ") { it.title.take(36) })
+    }
+
+    private fun screenFingerprint(screen: String): String = "${screen.length}:${screen.hashCode()}"
+
+    private val uiMutatingActions = setOf(
+        "click_index", "click_text", "click_visual", "tap", "long_press",
+        "type_text", "scroll", "swipe", "open_app", "press_key"
+    )
+
+    private fun markPlan(t: Task, activeIdx: Int, donePrev: Boolean) {
+        synchronized(t.plan) {
+            if (t.plan.isEmpty()) return
+            val safeIdx = activeIdx.coerceIn(0, t.plan.lastIndex)
+            if (donePrev && safeIdx > 0 && t.plan[safeIdx - 1].status != "done") {
+                t.plan[safeIdx - 1].status = "done"
+            }
+            for (i in t.plan.indices) {
+                when {
+                    i < safeIdx && t.plan[i].status == "running" -> t.plan[i].status = "done"
+                    i == safeIdx && t.plan[i].status == "pending" -> t.plan[i].status = "running"
+                }
+            }
+        }
+        saveTask(t)
+        changed()
+    }
+
+    private fun finalizePlan(t: Task, status: String) {
+        synchronized(t.plan) {
+            for (p in t.plan) {
+                if (status == "done" && (p.status == "running" || p.status == "pending")) p.status = "done"
+                else if (status == "failed" && p.status == "running") p.status = "failed"
+            }
+        }
+        saveTask(t)
+    }
+
     private fun loop(ctx: Context, t: Task) {
+        generatePlan(t)
         val hist = ArrayList<String>()
         var needLook = false
         var lastSig = ""
         var same = 0
         var badLlm = 0
         var blankScreen = 0
+        var activePlanIdx = 0
         for (step in 1..MAX_STEPS) {
-            if (stopFlag) { finish(ctx, t, "stopped", "user ne roka"); return }
+            if (stopFlag) { finalizePlan(t, "stopped"); finish(ctx, t, "stopped", "user ne roka"); return }
+            while (paused && !stopFlag) sleep(500)
+            if (stopFlag) { finalizePlan(t, "stopped"); finish(ctx, t, "stopped", "user ne roka"); return }
             val svc = SaraAccessibilityService.inst
-            if (svc == null) { finish(ctx, t, "failed", "Accessibility band ho gayi"); return }
+            if (svc == null) { finalizePlan(t, "failed"); finish(ctx, t, "failed", "Accessibility band ho gayi"); return }
             val screen = svc.readScreen()
             if (screen.startsWith("screen padh nahi paa rahi")) {
                 blankScreen++
                 if (blankScreen >= 4) {
                     blankScreen = 0
-                    if (!waitUser(ctx, t, "Screen nahi padh pa rahi. Phone unlock karke screen on rakho, phir Resume dabao.")) { finish(ctx, t, "stopped", "user ne roka"); return }
+                    if (!waitUser(ctx, t, "Screen nahi padh pa rahi. Phone unlock karke screen on rakho, phir Resume dabao.")) {
+                        finalizePlan(t, "stopped"); finish(ctx, t, "stopped", "user ne roka"); return
+                    }
                 } else sleep(2000)
                 continue
             }
@@ -257,7 +419,7 @@ $facts"""
             var img: ByteArray? = null
             if (needLook || itemCount < 8) { img = shot(svc); needLook = false }
             val noteText = synchronized(notes) { notes.joinToString("\n") }
-            val user = "GOAL: ${t.goal}\nSTEP: $step/$MAX_STEPS\nNOTES:\n${noteText.ifEmpty { "(none)" }}\nRECENT STEPS:\n${hist.takeLast(10).joinToString("\n").ifEmpty { "(none)" }}\n" +
+            val user = "GOAL: ${t.goal}\nSTEP: $step/$MAX_STEPS\nPLAN CHECKLIST:\n${formatPlan(t)}\nNOTES:\n${noteText.ifEmpty { "(none)" }}\nRECENT STEPS:\n${hist.takeLast(10).joinToString("\n").ifEmpty { "(none)" }}\n" +
                 (if (same >= 2) "WARNING: same action repeated $same times without change. Try a different approach.\n" else "") +
                 "SCREEN NOW:\n$screen\nNext action JSON:"
             val model = Store.s("agentmodel", Llm.DEFAULT_TEXT_MODEL).ifEmpty { Llm.DEFAULT_TEXT_MODEL }
@@ -265,22 +427,51 @@ $facts"""
             if (raw == null) {
                 badLlm++
                 addStep(t, "AI jawab nahi de saka (${Llm.lastError.take(80)}), dobara koshish")
-                if (badLlm >= 5) { finish(ctx, t, "failed", "Gemini se jawab nahi aa raha: ${Llm.lastError.take(100)}"); return }
+                if (badLlm >= 5) { finalizePlan(t, "failed"); finish(ctx, t, "failed", "Gemini se jawab nahi aa raha: ${Llm.lastError.take(100)}"); return }
                 sleep(2500L * badLlm)
                 continue
             }
             val j = parse(raw)
-            if (j == null) { badLlm++; addStep(t, "JSON samajh nahi aaya"); if (badLlm >= 5) { finish(ctx, t, "failed", "AI ka format kharab"); return }; continue }
+            if (j == null) { badLlm++; addStep(t, "JSON samajh nahi aaya"); if (badLlm >= 5) { finalizePlan(t, "failed"); finish(ctx, t, "failed", "AI ka format kharab"); return }; continue }
             badLlm = 0
+
+            // Sync plan progress from agent response
+            val reportedStep = j.optInt("plan_step", -1)
+            val stepDoneFlag = j.optBoolean("step_done", false)
+            if (reportedStep >= 1) {
+                val targetIdx = reportedStep - 1
+                if (stepDoneFlag) {
+                    synchronized(t.plan) {
+                        if (targetIdx in t.plan.indices) t.plan[targetIdx].status = "done"
+                    }
+                    activePlanIdx = (targetIdx + 1).coerceAtMost((t.plan.size - 1).coerceAtLeast(0))
+                } else {
+                    activePlanIdx = targetIdx.coerceAtMost((t.plan.size - 1).coerceAtLeast(0))
+                }
+                markPlan(t, activePlanIdx, donePrev = true)
+            }
+
             val action = j.optString("action").trim()
             val args = j.optJSONObject("args") ?: JSONObject()
             val thought = j.optString("thought").take(120)
             when (action) {
-                "done" -> { addStep(t, "$step. DONE: ${args.optString("summary")}"); finish(ctx, t, "done", args.optString("summary").ifBlank { "kaam poora" }); return }
-                "fail" -> { addStep(t, "$step. FAIL: ${args.optString("reason")}"); finish(ctx, t, "failed", args.optString("reason").ifBlank { "nahi ho saka" }); return }
+                "done" -> {
+                    finalizePlan(t, "done")
+                    addStep(t, "$step. DONE: ${args.optString("summary")}")
+                    finish(ctx, t, "done", args.optString("summary").ifBlank { "kaam poora" })
+                    return
+                }
+                "fail" -> {
+                    finalizePlan(t, "failed")
+                    addStep(t, "$step. FAIL: ${args.optString("reason")}")
+                    finish(ctx, t, "failed", args.optString("reason").ifBlank { "nahi ho saka" })
+                    return
+                }
                 "need_user" -> {
                     hist.add("$step. need_user")
-                    if (!waitUser(ctx, t, args.optString("message").ifBlank { "Madad chahiye" })) { finish(ctx, t, "stopped", "user ne roka"); return }
+                    if (!waitUser(ctx, t, args.optString("message").ifBlank { "Madad chahiye" })) {
+                        finalizePlan(t, "stopped"); finish(ctx, t, "stopped", "user ne roka"); return
+                    }
                     same = 0
                     continue
                 }
@@ -296,12 +487,21 @@ $facts"""
             val sig = action + args.toString()
             same = if (sig == lastSig) same + 1 else 0
             lastSig = sig
-            if (same >= 6) { finish(ctx, t, "failed", "Ek hi jagah atak gayi (${action})"); return }
+            if (same >= 6) { finalizePlan(t, "failed"); finish(ctx, t, "failed", "Ek hi jagah atak gayi (${action})"); return }
+
+            val beforeFp = if (action in uiMutatingActions) screenFingerprint(screen) else ""
             addStep(t, "$step. $action ${args.toString().take(90)}" + (if (thought.isNotEmpty()) "  # $thought" else ""))
             val result = runAction(ctx, action, args)
-            hist.add("$step. $action ${args.toString().take(80)} -> ${result.take(140).replace('\n', ' ')}")
-            sleep(500)
+            val verifyNote = if (action in uiMutatingActions) {
+                sleep(350)
+                val after = SaraAccessibilityService.inst?.readScreen().orEmpty()
+                if (after.isNotBlank() && screenFingerprint(after) != beforeFp) " | VERIFIED: screen updated"
+                else " | WARNING: no visible screen change"
+            } else ""
+            hist.add("$step. $action ${args.toString().take(80)} -> ${result.take(120).replace('\n', ' ')}$verifyNote")
+            sleep(450)
         }
+        finalizePlan(t, "failed")
         finish(ctx, t, "failed", "$MAX_STEPS step mein poora nahi hua")
     }
 }

@@ -4,6 +4,7 @@ plugins {
 }
 val ciVersionCode = project.findProperty("appVersionCode")?.toString()?.toIntOrNull()
 val ciVersionName = project.findProperty("appVersionName")?.toString()?.takeIf { it.isNotBlank() }
+val ciReleaseLabel = project.findProperty("appReleaseLabel")?.toString()?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "com.sara.assistant"
@@ -12,8 +13,9 @@ android {
         applicationId = "com.sara.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = ciVersionCode ?: 30
-        versionName = ciVersionName ?: "1.0.15"
+        versionCode = ciVersionCode ?: 39
+        versionName = ciVersionName ?: "1.0.20"
+        resValue("string", "release_label", ciReleaseLabel ?: "Version 6")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

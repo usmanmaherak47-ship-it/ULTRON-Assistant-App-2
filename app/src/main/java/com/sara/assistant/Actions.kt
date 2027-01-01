@@ -28,6 +28,7 @@ object Actions {
         try {
             val svc = SaraAccessibilityService.inst
             Privacy.guard(name)?.let { done(it); return }
+            Sentinel.check(ctx, name, a)?.let { done(it); return }
             Privacy.record(name, a)
             CrashLog.crumb("tool $name")
             ActivityLog.tool(name, a)

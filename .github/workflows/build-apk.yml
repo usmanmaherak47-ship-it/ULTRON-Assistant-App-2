@@ -179,9 +179,11 @@ jobs:
         run: |
           set -euo pipefail
           BASE_NAME="$(sed -n 's/.*versionName = ciVersionName ?: "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
-          BASE_NAME="${BASE_NAME:-1.0.14}"
+          BASE_NAME="${BASE_NAME:-1.0.20}"
           BASE_CODE="$(sed -n 's/.*versionCode = ciVersionCode ?: \([0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
-          BASE_CODE="${BASE_CODE:-26}"
+          BASE_CODE="${BASE_CODE:-39}"
+          BASE_LABEL="$(sed -n 's/.*resValue("string", "release_label", ciReleaseLabel ?: "\(.*\)").*/\1/p' app/build.gradle.kts | head -n 1)"
+          BASE_LABEL="${BASE_LABEL:-Version 6}"
 
           # Baseline from published v1.0.14.3 (versionCode 29).
           HIGHEST_CODE=29
@@ -222,15 +224,17 @@ jobs:
 
           echo "name=${NEW_NAME}" >> "${GITHUB_OUTPUT}"
           echo "code=${NEW_CODE}" >> "${GITHUB_OUTPUT}"
+          echo "label=${BASE_LABEL}" >> "${GITHUB_OUTPUT}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "apk_name=${APK_NAME}" >> "${GITHUB_OUTPUT}"
-          echo "Computed beta build: ${TAG} (versionCode=${NEW_CODE}, previous highest=${HIGHEST_CODE})"
+          echo "Computed beta build: ${BASE_LABEL} | ${TAG} (versionCode=${NEW_CODE}, previous highest=${HIGHEST_CODE})"
 
       - name: Compile signed release APK
         run: |
           gradle :app:assembleRelease --no-daemon --stacktrace \
             -PappVersionCode="${{ steps.ver.outputs.code }}" \
-            -PappVersionName="${{ steps.ver.outputs.name }}"
+            -PappVersionName="${{ steps.ver.outputs.name }}" \
+            -PappReleaseLabel="${{ steps.ver.outputs.label }}"
 
       - name: Verify APK identity, versionCode, signature & SHA-256
         id: verify
@@ -268,6 +272,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ steps.ver.outputs.tag }}"
+          RELEASE_LABEL="${{ steps.ver.outputs.label }}"
           APK_NAME="${{ steps.ver.outputs.apk_name }}"
           APK_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_NAME}"
           PUBLISHED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
@@ -275,15 +280,16 @@ jobs:
           if [ -n "${CUSTOM_NOTES}" ]; then
             NOTES="${CUSTOM_NOTES}"$'\n\n'"Recent commits:"$'\n'"${GIT_LOG}"
           else
-            NOTES="Automatic BETA build from branch ${{ github.ref_name }}."$'\n\n'"Recent commits:"$'\n'"${GIT_LOG}"
+            NOTES="Automatic BETA build (${RELEASE_LABEL}) from branch ${{ github.ref_name }}."$'\n\n'"Recent commits:"$'\n'"${GIT_LOG}"
           fi
-          export NOTES TAG APK_NAME APK_URL PUBLISHED_AT
+          export NOTES TAG RELEASE_LABEL APK_NAME APK_URL PUBLISHED_AT
           python3 - <<'PY'
           import json, os
           manifest = {
               "schemaVersion": 1,
               "packageId": os.environ["EXPECTED_PACKAGE_ID"],
               "channel": "beta",
+              "releaseLabel": os.environ["RELEASE_LABEL"],
               "versionName": "${{ steps.ver.outputs.name }}",
               "versionCode": int("${{ steps.ver.outputs.code }}"),
               "apkName": os.environ["APK_NAME"],
@@ -301,7 +307,8 @@ jobs:
               json.dump(manifest, f, indent=2)
           with open("release_notes.txt", "w", encoding="utf-8") as f:
               f.write(
-                  f"ULTRON BETA {os.environ['TAG']} (versionCode {manifest['versionCode']})\n\n"
+                  f"ULTRON {manifest['releaseLabel']} — BETA {os.environ['TAG']} (versionCode {manifest['versionCode']})\n\n"
+                  f"- Release Name: {manifest['releaseLabel']}\n"
                   f"- Channel: beta (prerelease)\n"
                   f"- Package ID: {manifest['packageId']}\n"
                   f"- Commit: `{manifest['commitSha']}`\n"
@@ -309,10 +316,10 @@ jobs:
                   f"- Size: {manifest['sizeBytes']} bytes\n"
                   f"- Signer SHA-256: `{manifest['signerSha256']}`\n\n"
                   f"{manifest['releaseNotes']}\n\n"
-                  f"Install via ULTRON app: Settings > About > Update Channel: Beta > Check for Updates\n"
+                  f"Install via ULTRON app: Settings > About & Updates > Update Channel: Beta > Check for Updates\n"
               )
           with open("build-info.txt", "w", encoding="utf-8") as f:
-              for k in ("packageId", "channel", "versionName", "versionCode", "apkName", "sha256", "sizeBytes", "commitSha", "publishedAt", "signerSha256"):
+              for k in ("packageId", "channel", "releaseLabel", "versionName", "versionCode", "apkName", "sha256", "sizeBytes", "commitSha", "publishedAt", "signerSha256"):
                   f.write(f"{k}={manifest[k]}\n")
           PY
           cat update.json
@@ -333,7 +340,8 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ steps.ver.outputs.tag }}"
-          TITLE="ULTRON ${TAG} (Beta)"
+          RELEASE_LABEL="${{ steps.ver.outputs.label }}"
+          TITLE="ULTRON ${RELEASE_LABEL} (${TAG})"
           APK_NAME="${{ steps.ver.outputs.apk_name }}"
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${APK_NAME}" update.json build-info.txt --clobber

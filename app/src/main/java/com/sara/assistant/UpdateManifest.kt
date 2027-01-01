@@ -34,7 +34,8 @@ data class UpdateManifest(
     val minSdk: Int,
     val signerSha256: String,
     val htmlUrl: String = "",
-    val hasManifest: Boolean = true
+    val hasManifest: Boolean = true,
+    val releaseLabel: String = ""
 )
 
 sealed class CompatibilityResult {
@@ -120,7 +121,8 @@ object UpdateManifestHelper {
                 minSdk = j.optInt("minSdk", 26).coerceAtLeast(1),
                 signerSha256 = normalizeSha256(j.optString("signerSha256")),
                 htmlUrl = j.optString("htmlUrl").trim().ifBlank { fallbackHtmlUrl },
-                hasManifest = true
+                hasManifest = true,
+                releaseLabel = j.optString("releaseLabel").trim()
             )
         } catch (_: Throwable) {
             null

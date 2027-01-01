@@ -1,0 +1,85 @@
+package com.sara.assistant
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SentinelTest {
+
+    @Test
+    fun classifiesReadWriteAndSensitiveToolsCorrectly() {
+        assertEquals(ToolTier.READ, SentinelPolicy.classify("recall"))
+        assertEquals(ToolTier.READ, SentinelPolicy.classify("browser_read"))
+        assertEquals(ToolTier.WRITE, SentinelPolicy.classify("open_app"))
+        assertEquals(ToolTier.WRITE, SentinelPolicy.classify("add_reminder"))
+        assertEquals(ToolTier.SENSITIVE, SentinelPolicy.classify("whatsapp_message"))
+        assertEquals(ToolTier.SENSITIVE, SentinelPolicy.classify("call_contact"))
+        assertEquals(ToolTier.SENSITIVE, SentinelPolicy.classify("termux_run"))
+        assertEquals(ToolTier.SENSITIVE, SentinelPolicy.classify("install_app"))
+    }
+
+    @Test
+    fun readOnlyBlocksWritesAndSensitiveButAllowsReads() {
+        assertEquals(SentinelDecision.Allow, SentinelPolicy.evaluate("recall", SentinelMode.READ_ONLY))
+        assertTrue(SentinelPolicy.evaluate("open_app", SentinelMode.READ_ONLY) is SentinelDecision.Block)
+        assertTrue(SentinelPolicy.evaluate("whatsapp_message", SentinelMode.READ_ONLY) is SentinelDecision.Block)
+    }
+
+    @Test
+    fun balancedAlwaysAsksOnSensitiveEvenWhenSessionAllowed() {
+        assertEquals(SentinelDecision.Allow, SentinelPolicy.evaluate("open_app", SentinelMode.BALANCED))
+        val sens = SentinelPolicy.evaluate(
+            tool = "whatsapp_message",
+            mode = SentinelMode.BALANCED,
+            sessionAllowedWrites = setOf("whatsapp_message")
+        )
+        assertTrue(sens is SentinelDecision.Ask)
+        assertEquals(ToolTier.SENSITIVE, (sens as SentinelDecision.Ask).tier)
+    }
+
+    @Test
+    fun strictAndAskOnWriteGateWritesUnlessSessionApproved() {
+        assertTrue(SentinelPolicy.evaluate("open_app", SentinelMode.STRICT) is SentinelDecision.Ask)
+        assertEquals(
+            SentinelDecision.Allow,
+            SentinelPolicy.evaluate("open_app", SentinelMode.STRICT, sessionAllowedWrites = setOf("open_app"))
+        )
+        assertTrue(
+            SentinelPolicy.evaluate("open_app", SentinelMode.BALANCED, askOnWrite = true) is SentinelDecision.Ask
+        )
+    }
+
+    @Test
+    fun formatArgsRedactsSecretLikeFields() {
+        val text = SentinelPolicy.formatArgs(
+            "login_step",
+            mapOf("user" to "ali", "api_key" to "sk-1234567890", "password" to "hunter2")
+        )
+        assertTrue(text.contains("user: ali"))
+        assertTrue(text.contains("api_key: ••••"))
+        assertTrue(text.contains("password: ••••"))
+        assertTrue(!text.contains("sk-1234567890"))
+        assertTrue(!text.contains("hunter2"))
+    }
+
+    @Test
+    fun parsePlanHandlesJsonFencesNumberedTextAndFallback() {
+        val jsonPlan = Tasks.parsePlan(
+            """```json
+            {"steps":["Open YouTube","Tap Create","Upload video"]}
+            ```""",
+            "Upload video"
+        )
+        assertEquals(3, jsonPlan.size)
+        assertEquals("Open YouTube", jsonPlan[0].title)
+        assertEquals(1, jsonPlan[0].index)
+
+        val numbered = Tasks.parsePlan("1. Open Settings\n2. Enable Wi-Fi\n3. Verify connected", "Enable Wi-Fi")
+        assertEquals(3, numbered.size)
+        assertEquals("Enable Wi-Fi", numbered[1].title)
+
+        val fallback = Tasks.parsePlan("", "Create note")
+        assertEquals(3, fallback.size)
+        assertTrue(fallback[1].title.contains("Create note"))
+    }
+}
