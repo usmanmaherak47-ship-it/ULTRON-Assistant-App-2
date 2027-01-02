@@ -84,10 +84,10 @@ class MainActivity : Activity(), Brain.UI {
     private var viewIdx = -1
     private var recallQ = ""
     private var ocrMode = "ocr"
-    private var ocrResult = ""
     private var taskViewId = 0L
     private var micHolder: FrameLayout? = null
     private var cosmicArtView: CosmicDashboardArtView? = null
+    private var immersiveAppliedAt = 0L
     private val pageByScreen = HashMap<String, Int>()
     private fun landscapeUi() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -267,16 +267,30 @@ class MainActivity : Activity(), Brain.UI {
         "ai_memory" -> "Memory & Style"
         "ai_rules" -> "AI Rules"
         "hub_workspace" -> "Workspace"
+        "browser_agent" -> "Browser Agent"
+        "code_studio" -> "Code Studio"
         "connections" -> "Connectors"
+        "conn_youtube" -> "YouTube"
+        "conn_tiktok" -> "TikTok"
+        "conn_facebook" -> "Facebook"
+        "conn_instagram" -> "Instagram"
+        "conn_google" -> "Google"
         "cloud_backend" -> "AIRA Cloud Backend"
-        "set_ai" -> "AI & APIs"
-        "set_char" -> "Character & Conversation"
-        "set_look" -> "Appearance & Animation"
-        "set_phone" -> "Phone & Messaging"
-        "set_priv" -> "Privacy & Security"
-        "unlock" -> "Android Lock Screen"
+        "set_ai" -> "AI and APIs"
+        "set_agent" -> "Autonomous Agent"
+        "set_char" -> "Character and Voice"
+        "set_look" -> "Appearance"
+        "set_phone_msg" -> "Phone and Messaging"
+        "set_phone" -> "Device"
+        "set_priv" -> "Privacy Dashboard"
+        "dev_accessibility" -> "Accessibility"
+        "dev_facelock" -> "Face Lock"
+        "dev_vision" -> "Screenshot Vision"
+        "dev_bridge" -> "PC-Phone Bridge"
+        "dev_smarthome" -> "Smart Home"
+        "unlock" -> "Face Lock"
         "termux" -> "Termux"
-        "sites" -> "Code Studio"
+        "sites" -> "Studio"
         "docs" -> "Documents"
         "privlog" -> "Activity Log"
         "privinfo" -> "Kab kya dekhti hai"
@@ -290,9 +304,12 @@ class MainActivity : Activity(), Brain.UI {
         "routines" -> "Voice Routines"
         "ocr" -> "OCR & Clipboard"
         "quickhub" -> "Pill / Orb & Wake Word"
-        "playground" -> "AI Playground & Agents"
-        "promptstudio" -> "Prompt Studio & Plugins"
-        "appinspector" -> "SK App Inspector"
+        "playground" -> "AI Playground"
+        "promptstudio" -> "Prompt Studio"
+        "studio_automation" -> "Automation"
+        "studio_logs" -> "Logs"
+        "appinspector" -> "APK Builder"
+        "studio_web" -> "Code & Web Studio"
         "setupguides" -> "Setup Videos & Guides"
         else -> ""
     }
@@ -343,8 +360,13 @@ class MainActivity : Activity(), Brain.UI {
         Tasks.listener = { hd.post { if (cur == "tasks" || cur == "taskview") render(false) } }
         AgentCore.listener = { hd.post { if (cur == "agent") render(false) } }
         AiraBrain2.uiListener = { hd.post { if (cur == "agent") render(false) } }
-        Coder.listener = { hd.post { if (cur == "sites" && System.currentTimeMillis() - studioRenderAt > 1500) { studioRenderAt = System.currentTimeMillis(); render(false) } } }
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        Coder.listener = { hd.post { if ((cur == "sites" || cur == "code_studio") && System.currentTimeMillis() - studioRenderAt > 1500) { studioRenderAt = System.currentTimeMillis(); render(false) } } }
+        if (Build.VERSION.SDK_INT < 30) {
+            @Suppress("DEPRECATION")
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            @Suppress("DEPRECATION")
+            try { window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN) } catch (_: Throwable) { }
+        }
         // Build and attach the root view before applying fullscreen flags. On some Android
         // builds, the Window convenience getter requires a DecorView that does not exist yet.
         render(anim = false)
@@ -410,7 +432,7 @@ class MainActivity : Activity(), Brain.UI {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
         applyImmersiveMode()
-        if (cur in setOf("perms", "settings", "wa", "termux", "unlock", "set_phone", "set_priv", "tasks", "taskview", "syscontrols", "calls", "quickhub", "setupguides", "hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules")) render(false)
+        if (cur in setOf("perms", "settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about", "wa", "termux", "unlock", "set_phone", "set_priv", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "tasks", "taskview", "syscontrols", "calls", "quickhub", "setupguides", "hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules", "sites", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector")) render(false)
     }
 
     override fun onPause() {
@@ -429,19 +451,27 @@ class MainActivity : Activity(), Brain.UI {
 
     @Suppress("DEPRECATION")
     private fun applyImmersiveMode() {
-        // Obtain the DecorView explicitly and apply fullscreen mode after it is attached;
-        // this avoids the early-startup null DecorView crash on Android 13 devices.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - immersiveAppliedAt < 450L) return
+        immersiveAppliedAt = now
         val decor = window.decorView
-        try { window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN) } catch (_: Throwable) { }
-        decor.post {
-            if (isFinishing || isDestroyed) return@post
+        decor.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
             try {
                 if (Build.VERSION.SDK_INT >= 30) {
-                    val controller = decor.windowInsetsController
-                    if (controller != null) {
-                        controller.hide(android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.navigationBars())
-                        controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                        return@post
+                    val insets = decor.rootWindowInsets
+                    val needHide = insets == null ||
+                        insets.isVisible(android.view.WindowInsets.Type.statusBars()) ||
+                        insets.isVisible(android.view.WindowInsets.Type.navigationBars())
+                    if (needHide) {
+                        val controller = decor.windowInsetsController
+                        if (controller != null) {
+                            controller.hide(android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.navigationBars())
+                            controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                            return@postDelayed
+                        }
+                    } else {
+                        return@postDelayed
                     }
                 }
                 decor.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -451,7 +481,6 @@ class MainActivity : Activity(), Brain.UI {
                     or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                     or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
             } catch (_: Throwable) {
-                // Fullscreen is cosmetic; never allow it to stop the app from opening.
                 try {
                     decor.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
                         or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -461,7 +490,7 @@ class MainActivity : Activity(), Brain.UI {
                         or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
                 } catch (_: Throwable) { }
             }
-        }
+        }, 120L)
     }
 
     private fun showCrash() {
@@ -493,7 +522,15 @@ class MainActivity : Activity(), Brain.UI {
     }
 
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
-        if (cur in setOf("perms", "wa", "termux", "unlock", "calls")) render(false)
+        if (c == 11 && p.isNotEmpty() && r.isNotEmpty() && r[0] == PackageManager.PERMISSION_GRANTED) {
+            when (p[0]) {
+                Manifest.permission.RECORD_AUDIO -> Store.put("perm_mic_enabled", true)
+                Manifest.permission.CAMERA -> Store.put("perm_cam_enabled", true)
+                "android.permission.POST_NOTIFICATIONS" -> Store.put("perm_notif_enabled", true)
+                Manifest.permission.ACCESS_COARSE_LOCATION -> Store.put("perm_loc_enabled", true)
+            }
+        }
+        if (cur in setOf("perms", "wa", "termux", "unlock", "calls", "set_phone")) render(false)
     }
 
     override fun onActivityResult(rq: Int, rs: Int, d: Intent?) {
@@ -516,7 +553,15 @@ class MainActivity : Activity(), Brain.UI {
         } else if (rq == 10 && rs == RESULT_OK && u != null) {
             Thread {
                 val r = Docs.add(applicationContext, u)
-                hd.post { toast(if (Docs.list(applicationContext).any { it.name == r }) "Jud gaya: $r" else r); render(false) }
+                hd.post {
+                    if (Docs.list(applicationContext).any { it.name == r }) {
+                        CosmicWorkspaceCenter.selectedDocName = r
+                        toast("Jud gaya: $r")
+                    } else {
+                        toast(r)
+                    }
+                    render(false)
+                }
             }.start()
         } else if ((rq == 8 || rq == 9) && rs == RESULT_OK && d != null) {
             try {
@@ -531,14 +576,27 @@ class MainActivity : Activity(), Brain.UI {
                 toast("Tasveer ULTRON ko bhej di. Ab sawal pooch sakte ho.")
             } catch (_: Exception) { toast("Tasveer process nahi hui") }
         } else if (rq == 23 && rs == RESULT_OK && u != null) {
-            ocrResult = "Image scan ho rahi hai..."
+            CosmicWorkspaceTools.ocrScanning = true
+            CosmicWorkspaceTools.ocrLastText = "Image scan ho rahi hai..."
             render(false)
             val mode = ocrMode
             Thread {
                 val bmp = OcrTools.decodeUri(applicationContext, u)
+                if (bmp != null) {
+                    try { CosmicWorkspaceTools.savePhotoToOcrGallery(applicationContext, bmp) } catch (_: Throwable) { }
+                }
                 val out = if (bmp == null) "Image open nahi ho saki." else OcrTools.scanBitmap(bmp, mode)
-                hd.post { ocrResult = out; if (cur == "ocr" && !isFinishing && !isDestroyed) render(false) }
+                hd.post {
+                    CosmicWorkspaceTools.ocrScanning = false
+                    CosmicWorkspaceTools.ocrLastText = out.removePrefix("ERR: ").trim()
+                    if (cur == "ocr" && !isFinishing && !isDestroyed) render(false)
+                }
             }.start()
+        } else if (rq == 12 && rs == RESULT_OK) {
+            Store.put("storage_picker_ready", true)
+            Privacy.log("privacy_update", "Storage access granted via Photo Picker")
+            toast("Storage access enabled")
+            render(false)
         }
     }
 
@@ -595,7 +653,7 @@ class MainActivity : Activity(), Brain.UI {
         if (!isFinishing && !isDestroyed && t != "Ready" && !t.startsWith("Kaam:") && t.isNotBlank()) toast(t)
     } }
     override fun pulse() {}
-    override fun showBrowser() { hd.post { if (!isFinishing && !isDestroyed && cur != "home") { stack.clear(); cur = "home"; render(false) } } }
+    override fun showBrowser() { hd.post { if (!isFinishing && !isDestroyed && cur != "home" && !CosmicShell.isCosmicRoute(cur)) { stack.clear(); cur = "home"; render(false) } } }
 
     private fun dashboardAction(action: String) {
         when (action) {
@@ -744,9 +802,6 @@ class MainActivity : Activity(), Brain.UI {
                 ),
                 FrameLayout.LayoutParams(-1, -1)
             )
-        } else if (cur == "settings" || cur == "hub_workspace") {
-            root.background = SettingsObsidian.obsidianBg()
-            root.addView(screen(), FrameLayout.LayoutParams(-1, -1))
         } else {
             val isSubSet = SettingsObsidian.isSettingsRoute(cur)
             if (isSubSet) root.background = SettingsObsidian.obsidianBg()
@@ -818,7 +873,32 @@ class MainActivity : Activity(), Brain.UI {
         "general" -> general()
         "chatpref" -> chatPref()
         "privacy" -> privacy()
-        "perms" -> perms()
+        "perms" -> CosmicDeviceCenter.buildPermissions(
+            ctx = this,
+            onBack = { back() },
+            onRequestPermission = { perm -> requestPermissions(arrayOf(perm), 11) },
+            onOpenAppDetails = {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            },
+            onOpenNotificationSettings = {
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            },
+            onOpenStoragePicker = {
+                try {
+                    val intent = if (Build.VERSION.SDK_INT >= 33) {
+                        Intent("android.provider.action.PICK_IMAGES")
+                    } else {
+                        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    }
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, 12)
+                } catch (_: Throwable) {
+                    Store.put("storage_picker_ready", true)
+                    render(false)
+                }
+            },
+            onRefresh = { render(false) }
+        )
         "about" -> about()
         "facts" -> facts()
         "personal" -> personal()
@@ -866,41 +946,151 @@ class MainActivity : Activity(), Brain.UI {
             onBack = { back() },
             onRefresh = { render(false) }
         )
-        "hub_workspace" -> BlockWorkspace.build(
+        "hub_workspace" -> CosmicWorkspaceCenter.buildMain(
+            ctx = this,
+            onNavigate = { dest -> go(dest) }
+        )
+        "browser_agent" -> CosmicWorkspaceCenter.buildBrowserAgent(
+            ctx = this,
+            onBack = { back() }
+        )
+        "code_studio" -> CosmicWorkspaceTools.buildCodeStudio(
             ctx = this,
             onBack = { back() },
-            onNavigate = { dest -> go(dest) },
-            onOpenBrowserHome = {
-                WebAgent.userLoad(WebAgent.HOME)
-                tab("home")
-                toast("ULTRON Browser: Google khul gaya")
-            }
+            onRunPreview = { proj ->
+                val p = Sites.ensureServer(applicationContext)
+                if (p < 0) toast("Local server start nahi hua")
+                else {
+                    ActivityLog.url("preview ${Sites.url(proj)}")
+                    WebAgent.userLoad(Sites.url(proj))
+                    toast("Live preview loaded in Web Browser panel")
+                }
+            },
+            onRefresh = { render(false) }
         )
-        "connections" -> ConnectionsHub.build(
+        "connections" -> CosmicConnectorsCenter.buildMain(
             ctx = this,
-            onRefresh = { render(false) },
-            onOpenAiSettings = { go("set_ai") },
-            onOpenCloudBackend = { go("cloud_backend") },
+            onOpenDetail = { route -> go(route) },
             onOpenStudioInBrowser = { url ->
                 WebAgent.userLoad(url)
-                tab("home")
-                toast("Opening Studio in ULTRON Browser…")
-            }
+                toast("Opening in ULTRON Browser…")
+            },
+            onRefresh = { render(false) }
         )
+        "conn_youtube", "conn_tiktok", "conn_facebook", "conn_instagram", "conn_google" ->
+            CosmicConnectorsCenter.buildDetail(
+                ctx = this,
+                route = cur,
+                onBack = { back() },
+                onOpenStudioInBrowser = { url ->
+                    WebAgent.userLoad(url)
+                    toast("Opening in ULTRON Browser…")
+                },
+                onRefresh = { render(false) }
+            )
         "cloud_backend" -> CloudBackendScreen.build(
             ctx = this,
             onRefresh = { render(false) },
             onOpenConnections = { go("connections") }
         )
-        "set_ai" -> setAi()
-        "set_char" -> setChar()
-        "set_look" -> setLook()
-        "set_phone" -> setPhone()
-        "set_priv" -> setPriv()
-        "unlock" -> unlockScreen()
-        "termux" -> termuxScreen()
-        "sites" -> studioScreen()
-        "docs" -> docsScreen()
+        "set_ai" -> CosmicSettingsCenter.buildAiApis(
+            act = this,
+            onBack = { back() },
+            onEditGemini = { keyDialog() },
+            onEditOpenRouter = { openRouterKeyDialog() },
+            onTestGemini = { testGeminiDirect(Store.s("key")) },
+            onTestOpenRouter = { testOpenRouter(Store.s("or_key")) },
+            onBrowseModels = { browseOpenRouterModels() },
+            onTestAll = { testAllApisDirect() },
+            onRefresh = { render(false) }
+        )
+        "set_agent" -> CosmicSettingsCenter.buildAgentSettings(
+            act = this,
+            onBack = { back() },
+            onOpenCommandCenter = { go("agent") },
+            onRefresh = { render(false) }
+        )
+        "set_char" -> CosmicSettingsTools.buildCharacterVoice(
+            act = this,
+            voices = voices,
+            onBack = { back() },
+            onOpenCharacters = { go("characters") },
+            onOpenHistory = { go("history") },
+            onRefresh = { render(false) }
+        )
+        "set_look" -> CosmicSettingsTools.buildAppearance(
+            act = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "set_phone_msg" -> CosmicSettingsTools.buildPhoneMessaging(
+            act = this,
+            listenerOn = listenerOn(),
+            onBack = { back() },
+            onOpenNotificationSettings = {
+                try {
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                } catch (_: Throwable) { toast("Notification settings could not open") }
+            },
+            onNavigate = { dest -> go(dest) },
+            onRefresh = { render(false) }
+        )
+        "set_phone" -> CosmicDeviceCenter.buildMain(
+            ctx = this,
+            onNavigate = { dest -> go(dest) }
+        )
+        "dev_accessibility" -> CosmicDeviceCenter.buildAccessibility(
+            ctx = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "dev_facelock", "unlock" -> CosmicDeviceSecurity.buildFaceLock(
+            ctx = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "dev_vision" -> CosmicDeviceSecurity.buildScreenshotVision(
+            ctx = this,
+            onBack = { back() },
+            onOpenFaceLock = { go("dev_facelock") },
+            onRefresh = { render(false) }
+        )
+        "dev_bridge" -> CosmicDeviceCenter.buildPcBridge(
+            ctx = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "dev_smarthome" -> CosmicDeviceCenter.buildSmartHome(
+            ctx = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "set_priv" -> CosmicDeviceSecurity.buildPrivacyDashboard(
+            ctx = this,
+            onBack = { back() },
+            onOpenActivityLog = { go("privlog") },
+            onRefresh = { render(false) }
+        )
+        "termux" -> CosmicWorkspaceTools.buildTerminal(
+            ctx = this,
+            onBack = { back() },
+            onRequestPermission = { requestPermissions(arrayOf(Termux.PERM), 6) },
+            onOpenTermuxApp = {
+                val i = packageManager.getLaunchIntentForPackage("com.termux")
+                if (i != null) startActivity(i) else toast("Termux app install nahi hai")
+            },
+            onRefresh = { render(false) }
+        )
+        "sites" -> CosmicStudioCenter.buildMain(this) { dest -> go(dest) }
+        "docs" -> CosmicWorkspaceCenter.buildDocuments(
+            ctx = this,
+            onBack = { back() },
+            onPickDocument = {
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 10)
+            },
+            onRefresh = { render(false) }
+        )
         "privlog" -> privLog()
         "privinfo" -> privInfo()
         "taskview" -> taskView()
@@ -911,33 +1101,74 @@ class MainActivity : Activity(), Brain.UI {
         "calls" -> FeatureScreens.callsScreen(this)
         "tracker" -> FeatureScreens.trackerScreen(this) { render(false) }
         "routines" -> FeatureScreens.routinesScreen(this) { render(false) }
-        "ocr" -> FeatureScreens.ocrScreen(this, { mode ->
-            ocrMode = mode
-            try {
-                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
+        "ocr" -> CosmicWorkspaceTools.buildPhotosOcr(
+            ctx = this,
+            onBack = { back() },
+            onPickPhoto = { mode ->
+                ocrMode = mode
+                try {
+                    val pick = if (Build.VERSION.SDK_INT >= 33) {
+                        Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
+                    } else {
+                        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                        }
+                    }
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(pick, 23)
+                } catch (_: Throwable) {
+                    try {
+                        val fallback = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(fallback, 23)
+                    } catch (_: Throwable) { toast("Photo picker nahi khul saka") }
                 }
-                @Suppress("DEPRECATION")
-                startActivityForResult(pick, 23)
-            } catch (_: Throwable) { toast("Photo picker nahi khul saka") }
-        }, ocrResult)
+            },
+            onRefresh = { render(false) }
+        )
         "quickhub" -> FeatureScreens.quickHubScreen(this) { render(false) }
-        "playground" -> ProStudioScreens.playgroundScreen(this, { prompt ->
-            if (sendChat(prompt)) go("chat")
-        }) { render(false) }
-        "promptstudio" -> ProStudioScreens.promptStudioScreen(this, { prompt ->
-            if (sendChat(prompt)) go("chat")
-        }) { render(false) }
-        "appinspector" -> ProStudioScreens.appInspectorScreen(this) { dest -> go(dest) }
-        "setupguides" -> ProStudioScreens.setupGuidesScreen(
-            this,
+        "playground" -> CosmicStudioCenter.buildAiPlayground(
+            act = this,
+            onBack = { back() },
+            onSendToChat = { prompt -> if (sendChat(prompt)) go("chat") },
+            onRefresh = { render(false) }
+        )
+        "promptstudio" -> CosmicStudioCenter.buildPromptStudio(
+            act = this,
+            onBack = { back() },
+            onSendToChat = { prompt -> if (sendChat(prompt)) go("chat") },
+            onRefresh = { render(false) }
+        )
+        "studio_automation" -> CosmicStudioTools.buildAutomation(
+            act = this,
+            onBack = { back() },
+            onOpenRoutines = { go("routines") },
+            onRefresh = { render(false) }
+        )
+        "studio_logs" -> CosmicStudioTools.buildLogs(
+            act = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "appinspector" -> CosmicStudioTools.buildApkBuilder(
+            act = this,
+            onBack = { back() },
+            onNavigate = { dest -> go(dest) },
+            onRefresh = { render(false) }
+        )
+        "studio_web" -> studioScreen()
+        "setupguides" -> CosmicWorkspaceCenter.buildSetupVideos(
+            ctx = this,
+            onBack = { back() },
+            onNavigate = { dest -> go(dest) },
             onOpenBrowserUrl = { url ->
                 WebAgent.userLoad(url)
-                tab("home")
                 toast("Opening video guide in ULTRON Browser…")
-            },
-            onNavigate = { dest -> go(dest) }
+            }
         )
         else -> home()
     }
@@ -2134,18 +2365,75 @@ class MainActivity : Activity(), Brain.UI {
 
     private fun settingsScreen(): View {
         val chShort = if (Updater.channel() == UpdateChannel.STABLE) "Stable" else "Beta"
-        return SettingsObsidian.build(
-            ctx = this,
+        return CosmicSettingsCenter.buildMain(
+            act = this,
             releaseLabel = Updater.currentReleaseLabel(this),
             versionName = ver(),
             channelShort = chShort,
-            onBack = { tab("home") },
             onNavigate = { dest -> go(dest) },
-            onCheckUpdate = { checkUpdate() },
-            onAutoUpdateChanged = { on ->
-                toast(if (on) "Auto Update ON ($chShort)" else "Auto Update OFF")
-            }
+            onCheckUpdate = { checkUpdate() }
         )
+    }
+
+    private fun testGeminiDirect(key: String) {
+        if (key.isBlank()) { toast("Please add a Gemini API key first"); keyDialog(); return }
+        val box = lin().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(8)) }
+        val spinner = ProgressBar(this).apply { isIndeterminate = true }
+        val status = tv("Testing Gemini API connection…", 12f, Th.mut)
+        box.put(spinner, dp(28), dp(28), r = 10)
+        box.put(status, 0, -2, 1f)
+        val dlg = AlertDialog.Builder(this).setTitle("Gemini Connection")
+            .setView(box).setNegativeButton("Close", null).create()
+        dlg.show()
+        Thread {
+            val result = try { checkGeminiFull(key) } catch (ex: Exception) { networkError(ex) }
+            hd.post {
+                if (!isFinishing && dlg.isShowing) {
+                    spinner.visibility = View.GONE
+                    status.text = result
+                }
+            }
+        }.start()
+    }
+
+    private fun testAllApisDirect() {
+        val gKey = Store.s("key").trim()
+        val oKey = Store.s("or_key").trim()
+        if (gKey.isBlank() && oKey.isBlank()) {
+            toast("Add Gemini or OpenRouter key first")
+            return
+        }
+        val box = lin().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(8)) }
+        val spinner = ProgressBar(this).apply { isIndeterminate = true }
+        val status = tv("Testing all configured AI APIs…", 12f, Th.mut)
+        box.put(spinner, dp(28), dp(28), r = 10)
+        box.put(status, 0, -2, 1f)
+        val dlg = AlertDialog.Builder(this).setTitle("AI Providers Health Check")
+            .setView(box)
+            .setPositiveButton("Diagnostics") { _, _ -> go("diag") }
+            .setNegativeButton("Close", null).create()
+        dlg.show()
+        Thread {
+            val sb = StringBuilder()
+            if (gKey.isNotBlank()) {
+                sb.append("Gemini:\n")
+                sb.append(try { checkGeminiFull(gKey) } catch (ex: Exception) { networkError(ex) })
+                sb.append("\n\n")
+            } else sb.append("Gemini: Not configured\n\n")
+            if (oKey.isNotBlank()) {
+                sb.append("OpenRouter:\n")
+                sb.append(try {
+                    val ck = verifyOpenRouterKey(oKey)
+                    if (!ck.second) ck.first else testOpenRouterModel(oKey, Store.s("or_model", Llm.DEFAULT_OR_MODEL))
+                } catch (ex: Exception) { networkError(ex) })
+            } else sb.append("OpenRouter: Not configured")
+            hd.post {
+                if (!isFinishing && dlg.isShowing) {
+                    spinner.visibility = View.GONE
+                    status.text = sb.toString().trim()
+                }
+            }
+        }.start()
     }
 
     private fun setAi(): View = sectionsView(listOf(
@@ -2184,85 +2472,6 @@ class MainActivity : Activity(), Brain.UI {
             Row("sliders", "Animation Style", Store.s("animMode", "Particles"), act = { chooseSetting("Animation Style", "animMode", "Particles", AnimModes.all, "Particles") }),
             Row("bolt", "Edge Glow", "Screen glow when listening/speaking", sw = Store.b("edgeglow", true), onSw = { Store.put("edgeglow", it) }))))
 
-    private fun setPhone(): View {
-        val acc = SaraAccessibilityService.inst != null
-        return sectionsView(listOf(
-            "PHONE CONTROL" to listOf(
-                Row("access", if (acc) "Accessibility: Connected" else "Enable Accessibility",
-                    if (acc) "Screen reading & verified controls ready" else "Turn ON ULTRON in Android Accessibility",
-                    badge = onOff(acc), act = {
-                        try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                        catch (_: Exception) { toast("Settings > Accessibility > Installed apps > ULTRON kholo") }
-                    }),
-                Row("check", "Phone Control", "Apps, typing, scroll & tasks", sw = Store.b("phone", true), onSw = { Store.put("phone", it) }),
-                Row("play", "Auto Tasks", "Goal → Plan → Verify agent", act = { go("tasks") }),
-                Row("lock", "Android Lock Screen", "Security stays with Android", badge = "Secure", act = { go("unlock") })),
-            "MESSAGING & BROWSER" to listOf(
-                Row("chat", "WhatsApp Assistant", when (Store.s("waauto", "Off")) { "Ask" -> "Draft + approval"; "Auto" -> "Limited auto-reply"; else -> "OFF" }, act = { go("wa") }),
-                Row("bell", "Message Reading", "Read only when asked", badge = onOff(Store.b("msgread", false) && listenerOn()), act = {
-                    if (!listenerOn()) { Store.put("msgread", true); startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                    else { Store.put("msgread", !Store.b("msgread", false)); if (!Store.b("msgread", false)) { Store.put("wahelper", false); Store.clearIncoming() }; render(false) }
-                }),
-                Row("user", "Email / Gmail ID", Store.s("email").ifBlank { "Optional • Auto-fill only (no password saved)" },
-                    act = { ask("Email / Gmail ID", Store.s("email")) { Store.put("email", it.trim()); render(false) } }),
-                Row("trash", "Clear Browser Data", "Cookies, cache & bookmarks", danger = true, act = {
-                    try { android.webkit.CookieManager.getInstance().removeAllCookies(null); WebAgent.web?.clearCache(true); Store.put("bookmarks", "[]"); toast("Browser data cleared") }
-                    catch (_: Throwable) { toast("Could not clear browser data") }
-                }))))
-    }
-
-    private fun setPriv(): View = sectionsView(listOf(
-        "SENTINEL POLICY GATE" to listOf(
-            Row("shield", "Sentinel Mode", Sentinel.statusSummary(), badge = Sentinel.mode().shortLabel, act = {
-                val modes = arrayOf(
-                    "Disabled (Full Auto) — Bina approval har kaam kare",
-                    "Read-Only — Safe inspect only (blocks Write/Sensitive)",
-                    "Risky Only — Recommended (asks only on Sensitive)",
-                    "Strict — Ask on both Write & Sensitive"
-                )
-                val curIdx = when (Sentinel.mode()) {
-                    SentinelMode.DISABLED -> 0
-                    SentinelMode.READ_ONLY -> 1
-                    SentinelMode.BALANCED -> 2
-                    SentinelMode.STRICT -> 3
-                }
-                AlertDialog.Builder(this).setTitle("Sentinel Mode")
-                    .setSingleChoiceItems(modes, curIdx) { d, which ->
-                        val picked = when (which) {
-                            0 -> SentinelMode.DISABLED
-                            1 -> SentinelMode.READ_ONLY
-                            3 -> SentinelMode.STRICT
-                            else -> SentinelMode.BALANCED
-                        }
-                        Sentinel.setMode(picked)
-                        d.dismiss()
-                        toast("Sentinel: ${picked.shortLabel}")
-                        render(false)
-                    }.setNegativeButton("Cancel", null).show()
-            }),
-            Row("bolt", "Disable Sentinel (Full Auto)", "ON karne par AIRA bina pooche har kaam karegi",
-                sw = Sentinel.mode() == SentinelMode.DISABLED, onSw = { off ->
-                    Sentinel.setMode(if (off) SentinelMode.DISABLED else SentinelMode.BALANCED)
-                    toast(if (off) "Sentinel Disabled: Full Auto ON" else "Sentinel: Risky Only")
-                    render(false)
-                }),
-            Row("check", "Ask on Write Actions", "Also prompt before notes, alarms & clicks",
-                sw = Sentinel.askOnWrite(), onSw = { Sentinel.setAskOnWrite(it) }),
-            Row("bell", "Pending Approvals", if (Sentinel.pending != null) "1 waiting • tap to review" else "All clear",
-                badge = if (Sentinel.pending != null) "WAIT" else "OK",
-                act = { if (!Sentinel.showPendingIfAny(this)) toast("Koi approval pending nahi hai") })),
-        "LOCK & ACCESS" to listOf(
-            Row("lock", "Privacy Lock", "Stop access to screen & messages", sw = Store.b("privlock", false),
-                onSw = { Store.put("privlock", it); toast(if (it) "Privacy Lock ON" else "Privacy Lock OFF") }),
-            Row("shield", "Protected Apps", if (Privacy.userList().isEmpty()) "Banks, payments & passwords blocked" else "Defaults + ${Store.s("privblock").take(26)}", act = {
-                ask("Protected app packages (comma-separated). Banks/payments/passwords stay protected.", Store.s("privblock")) { Store.put("privblock", it.trim()); render(false) }
-            }),
-            Row("bolt", "App Permissions", "Mic, camera, gallery & battery", act = { go("perms") })),
-        "LOGS & DATA" to listOf(
-            Row("clock", "Activity Log", "${Privacy.entries().size} recorded actions", act = { go("privlog") }),
-            Row("info", "How ULTRON Handles Data", "Read-only defaults & privacy rules", act = { go("privinfo") }),
-            Row("shield", "Memory & Data Controls", "Clear saved data & storage info", act = { go("privacy") }))))
-
     private fun privInfo(): View = rowsView(listOf(
         Row("mic", "Microphone", "Sirf jab tum mic dabao (voice session). Chalte waqt upar notification dikhti hai. Band karte hi band."),
         Row("monitor", "Screen padhna", "Sirf jab tumne koi kaam kaha. Har baar Activity Log mein likha jata hai. Bank, payment aur password apps ki screen kabhi nahi padhti."),
@@ -2297,64 +2506,7 @@ class MainActivity : Activity(), Brain.UI {
         Updater.check(this, true) { if (!isFinishing && !isDestroyed) render(false) }
     }
 
-    private fun unlockScreen(): View = rowsView(listOf(
-        Row("lock", "Android lock screen remains protected", "ULTRON cannot store or type your PIN, password or OTP, and cannot bypass Android security."),
-        Row("info", "Unlock manually", "Use your phone's built-in fingerprint, face unlock or passcode. Voice unlock is intentionally disabled.")
-    ), compact = true)
-
-    // ---------------- termux ----------------
-    private fun termuxScreen(): View {
-        val inst = Termux.installed(this)
-        val perm = Termux.permitted(this)
-        val rows = ArrayList<Row>()
-        rows.add(Row("monitor", "Termux install hai?", if (inst) "Haan" else "Nahi | pehle Termux install karo", badge = onOff(inst)))
-        rows.add(Row("key", "Step 1: Permission do", if (perm) "Allowed" else "Tap karke allow karo", badge = onOff(perm), act = { requestPermissions(arrayOf(Termux.PERM), 6) }))
-        rows.add(Row("gear", "Step 2: Termux mein ek baar ye chalao", "Tap = command copy ho jati hai. Termux mein paste karke Enter dabao", act = {
-            (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("sara", Termux.SETUP_CMD))
-            toast("Copy ho gayi. Termux kholo, paste karo, Enter dabao.")
-        }))
-        rows.add(Row("play", "Termux kholo", act = {
-            val i = packageManager.getLaunchIntentForPackage("com.termux")
-            if (i != null) startActivity(i) else toast("Termux nahi mila")
-        }))
-        rows.add(Row("check", "ULTRON ko Termux ki ijazat", "Awaaz se command chalana", sw = Store.b("termuxon", true), onSw = { Store.put("termuxon", it) }))
-        rows.add(Row("monitor", "Commands Termux mein dikhao", "Manzoor ki hui commands terminal mein nazar aati hain", sw = Store.b("termuxshow", true), onSw = { Store.put("termuxshow", it) }))
-        rows.add(Row("book", "Termux ki files dekho", "~/sara_sites aur home folder", act = {
-            toast("Dekh raha hoon...")
-            Thread {
-                val o = Termux.request(applicationContext, "ls -la ~/sara_sites ~")
-                hd.post { AlertDialog.Builder(this).setTitle("Termux files").setMessage(o).setPositiveButton("OK", null).show() }
-            }.start()
-        }))
-        rows.add(Row("globe", "Code Studio", "Websites, apps, projects", act = { go("sites") }))
-        rows.add(Row("bolt", "Test: python --version", "Connection check", act = {
-            toast("Chal raha hai...")
-            Thread {
-                val o = Termux.request(applicationContext, "python --version")
-                hd.post { AlertDialog.Builder(this).setTitle("Termux jawab").setMessage(o).setPositiveButton("OK", null).show(); render(false) }
-            }.start()
-        }))
-        val pend = synchronized(Termux.pending) { ArrayList(Termux.pending.values) }
-        for (p in pend) rows.add(Row("bell", "Manzoori chahiye: " + p.cmd.take(50), "Allow = tap | Deny = lamba dabao",
-            act = { Termux.approve(applicationContext, p.id, true); render(false) },
-            del = { Termux.approve(applicationContext, p.id, false); render(false) }))
-        val lg = synchronized(Termux.log) { ArrayList(Termux.log) }
-        for (l in lg.take(12)) rows.add(Row("chev", l.cmd.take(60), fmt(l.time) + " | " + l.out.take(80) + " | tap = poora dekho",
-            act = { AlertDialog.Builder(this).setTitle("Command aur natija").setMessage(l.cmd + "\n\n" + l.out).setPositiveButton("OK", null).show() }))
-        rows.add(Row("info", "Kaise kaam karta hai", "Awaaz se bolo: 'Termux mein python version check karo'. Sirf padhne wale commands (version, ls, pwd, date...) seedha chalte hain. Baaki har command ke liye notification mein Allow dabana padta hai, aur wo Termux ke terminal session mein dikhti hain (Termux khol kar dekho; apne aap samne aane ke liye Termux ko 'Display over other apps' ijazat do). Ek baar Termux mein allow-external-apps=true set karna zaroori hai (Step 2)."))
-        return rowsView(rows, compact = true)
-    }
-
     // ---------------- websites ----------------
-    private fun openSite(n: String) {
-        val port = Sites.ensureServer(applicationContext)
-        if (port < 0) { toast("Local server start nahi hua"); ActivityLog.error("local server start nahi hua"); return }
-        ActivityLog.url("preview ${Sites.url(n)}")
-        tab("home")
-        WebAgent.userLoad(Sites.url(n))
-        toast("Preview ULTRON ke browser panel mein khul raha hai")
-    }
-
     private var studioText = ""
     private var studioStack = "Website"
     private var studioRenderAt = 0L
@@ -2433,29 +2585,6 @@ class MainActivity : Activity(), Brain.UI {
         if (ps.isEmpty()) rows.add(Row("info", "Abhi koi project nahi", "Upar likho aur 'Mukammal project banao' dabao, ya ULTRON se awaaz mein kaho."))
         rows.add(Row("info", "Kaise kaam karta hai", "ULTRON Code Studio project ki planning aur files banane mein madad karta hai. Build/test ka status tool ke result se verify hota hai; browser ya APK ke liye device-side dependencies lag sakti hain. Files: ULTRON ke andar, Documents/ULTRON mein zip, aur Termux ~/sara_sites mein."))
         return rowsView(rows, head, compact = true)
-    }
-
-    // ---------------- documents ----------------
-    private fun askDoc(name: String) {
-        ask("Sawal (khali = khulasa)", "", true) { q ->
-            toast("Padh raha hoon...")
-            Thread {
-                val r = Docs.ask(applicationContext, name, q)
-                hd.post { AlertDialog.Builder(this).setTitle(name).setMessage(r.removePrefix("ERR: ")).setPositiveButton("OK", null).show() }
-            }.start()
-        }
-    }
-
-    private fun docsScreen(): View {
-        val rows = ArrayList<Row>()
-        rows.add(Row("plus", "Document jodo", "PDF, txt, csv ya tasveer chuno", act = {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 10)
-        }))
-        for (f in Docs.list(this)) rows.add(Row("book", f.name.take(40), "Tap = sawal poochho | lamba dabao = hatao",
-            act = { askDoc(f.name) }, del = { confirm("Ye document hata dun?") { f.delete(); render(false) } }))
-        if (Docs.list(this).isEmpty()) rows.add(Row("info", "Abhi koi document nahi", "Upar se file jodo, phir us se sawal poochho"))
-        rows.add(Row("info", "Awaaz se bhi", "'Mere document mein ye kya likha hai?' bolo to ULTRON latest document padh kar jawab dega. Word (.docx) ko pehle PDF bana lo."))
-        return rowsView(rows, compact = true)
     }
 
     private fun advanced(): View = sectionsView(listOf(
@@ -2560,10 +2689,6 @@ class MainActivity : Activity(), Brain.UI {
         Row("info", "Robot movement", "Helmet/body stable rahega; sirf awaaz chalne par lower speaker grille audio ke saath animate hoti hai.")
     ), compact = true)
 
-    private fun mediaPerms(): Array<String> =
-        if (Build.VERSION.SDK_INT >= 33) arrayOf("android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_IMAGES")
-        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    private fun hasMedia() = mediaPerms().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
     private fun hasContacts() = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
     private fun waScreen(): View {
@@ -3089,24 +3214,6 @@ class MainActivity : Activity(), Brain.UI {
             Row("info", "Data kahan jaata hai", providerInfo + waInfo + waAuto + " API keys aur saved app preferences is device ke app storage mein rehti hain.")))
     }
 
-    private fun perms(): View {
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        fun st(ok: Boolean) = if (ok) "Allowed" else "Tap karke allow karo"
-        return rowsView(listOf(
-            Row("mic", "Microphone", st(hasMic()), badge = onOff(hasMic()), act = { askPerms() }),
-            Row("bolt", "Camera / Torch", st(checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED),
-                badge = onOff(checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED),
-                act = { requestPermissions(arrayOf(Manifest.permission.CAMERA), 3) }),
-            Row("access", "Accessibility (phone control)", st(SaraAccessibilityService.inst != null), badge = onOff(SaraAccessibilityService.inst != null), act = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }),
-            Row("monitor", "Display over other apps", st(Settings.canDrawOverlays(this)), badge = onOff(Settings.canDrawOverlays(this)), act = { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }),
-            Row("bell", "Notifications", st(hasNotif()), badge = onOff(hasNotif()), act = { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }),
-            Row("chat", "Notification access (message reading)", st(listenerOn()), badge = onOff(listenerOn()), act = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }),
-            Row("user", "Contacts (naam se WhatsApp)", st(hasContacts()), badge = onOff(hasContacts()), act = { requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 4) }),
-            Row("play", "Gallery (videos/photos)", st(hasMedia()), badge = onOff(hasMedia()), act = { requestPermissions(mediaPerms(), 5) }),
-            Row("gear", "Termux (commands chalana)", st(Termux.permitted(this)), badge = onOff(Termux.permitted(this)), act = { go("termux") }),
-            Row("bolt", "Battery unrestricted", st(pm.isIgnoringBatteryOptimizations(packageName)), badge = onOff(pm.isIgnoringBatteryOptimizations(packageName)), act = { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) })))
-    }
-
     // ---------------- auto tasks ----------------
     private fun tasksScreen(): View {
         val head = lin()
@@ -3402,48 +3509,22 @@ class MainActivity : Activity(), Brain.UI {
         return rowsView(rows)
     }
 
-    private var verTaps = 0
     private fun about(): View {
         val code = Updater.currentVersionCode(this)
         val relLabel = Updater.currentReleaseLabel(this)
         val certShort = Updater.installedCertSha256(this).take(16).ifBlank { "unavailable" }
-        val head = lin(false).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            background = SettingsObsidian.cardBg(radiusPx = dp(16).toFloat())
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            setOnClickListener {
-                verTaps++
-                if (verTaps >= 5) { verTaps = 0; go("advanced") }
-                else if (verTaps >= 3) toast("${5 - verTaps} taps left for Advanced")
-            }
-        }
-        head.put(LogoBox(), dp(50), dp(50), r = 12)
-        val meta = lin()
-        meta.put(tv("${name()} AI Assistant", 16f, SettingsObsidian.TEXT_PRIMARY, true))
-        meta.put(tv("$relLabel  •  v${ver()} (build $code)  •  ${Updater.channel().label}", 11.5f, SettingsObsidian.TEXT_MUTED))
-        head.put(meta, 0, -2, 1f)
-        head.put(tv(relLabel, 11f, 0xFFFFFFFF.toInt(), true).apply {
-            background = SettingsObsidian.cardBg(SettingsObsidian.CRIMSON, SettingsObsidian.CRIMSON_STROKE, dp(16).toFloat())
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-        }, -2, -2)
-        return rowsView(listOf(
-            Row("sparkle", "Check for Updates", Updater.lastCheckSummary(), act = { checkUpdate() }),
-            Row("sliders", "Update Channel", "${Updater.channel().label} • tap to switch", act = {
-                val opts = arrayOf("Beta (Prerelease - auto builds)", "Stable (Production - approved releases)")
-                val curIdx = if (Updater.channel() == UpdateChannel.STABLE) 1 else 0
-                AlertDialog.Builder(this).setTitle("Update Channel")
-                    .setSingleChoiceItems(opts, curIdx) { d, which ->
-                        Updater.setChannel(if (which == 1) UpdateChannel.STABLE else UpdateChannel.BETA)
-                        d.dismiss()
-                        toast("Channel set: ${Updater.channel().label}")
-                        render(false)
-                    }.setNegativeButton("Cancel", null).show()
-            }),
-            Row("clock", "Auto Update Check", "Check every 6h on app open", sw = Store.b("autoupd", true), onSw = { Store.put("autoupd", it) }),
-            Row("globe", "GitHub Releases", Updater.repo(), act = { Updater.openReleasesPage(this) }),
-            Row("lock", "App Identity & Signer", "$packageName • ${certShort}…"),
-            Row("user", "Repository & Creator", "${Updater.repo()} • Built by Usman", act = { askRepo { render(false) } })
-        ), head, rowsPerPage = 6)
+        return CosmicSettingsTools.buildAboutUpdates(
+            act = this,
+            verName = ver(),
+            verCode = code,
+            relLabel = relLabel,
+            certShort = certShort,
+            onBack = { back() },
+            onCheckUpdate = { checkUpdate() },
+            onEditRepo = { askRepo { render(false) } },
+            onOpenAdvanced = { go("advanced") },
+            onRefresh = { render(false) }
+        )
     }
 
     private fun LogoBox(): View = ImageView(this).apply {

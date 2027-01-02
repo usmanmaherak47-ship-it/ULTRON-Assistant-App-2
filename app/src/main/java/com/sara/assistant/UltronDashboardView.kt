@@ -134,7 +134,7 @@ class UltronDashboardView(
         if (image != null && !image.isRecycled && width > 0 && height > 0) {
             dst.set(0f, 0f, width.toFloat(), height.toFloat())
             canvas.drawBitmap(image, null, dst, paint)
-            if (live) drawHair(canvas, image, t, u)
+            if (live) drawHair(canvas, image, t)
             drawLiveStats(canvas, u)
         } else {
             label.color = Color.WHITE
@@ -149,7 +149,7 @@ class UltronDashboardView(
         drawSidebar(canvas, t, u)
         drawServerCard(canvas, t, u)
         drawAgentStatus(canvas, t, u)
-        drawVoiceState(canvas, t, u, live)
+        drawVoiceState(canvas, t, u)
         val nextMs = if (Brain.active || micPressed || WebAgent.busy()) 33L else 55L
         if (isAttachedToWindow && windowVisibility == VISIBLE && (live || Brain.active || micPressed || WebAgent.busy())) {
             postInvalidateDelayed(nextMs)
@@ -181,7 +181,7 @@ class UltronDashboardView(
         return if (d <= 0f) 0f else d * d * (3f - 2f * d)
     }
 
-    private fun drawHair(c: Canvas, image: Bitmap, t: Float, u: Float) {
+    private fun drawHair(c: Canvas, image: Bitmap, t: Float) {
         val bx = image.width / 1536f
         val by = image.height / 864f
         val part = hair ?: try {
@@ -506,9 +506,8 @@ class UltronDashboardView(
     }
 
     /** Microphone state, speaking label aur PCM-driven jabra. */
-    private fun drawVoiceState(c: Canvas, t: Float, u: Float, live: Boolean) {
+    private fun drawVoiceState(c: Canvas, t: Float, u: Float) {
         val amp = ampSm.coerceIn(0f, 1f)
-        val zcr = mouthFrame[1].coerceIn(0f, 1f)
         val active = Brain.active
         val speaking = Store.b("lip", true) && mouthFrame[0] > 0.025f
         val micX = sx(693f)

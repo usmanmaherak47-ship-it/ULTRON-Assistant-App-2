@@ -134,7 +134,7 @@ object SettingsObsidian {
     fun build(
         ctx: Context,
         releaseLabel: String,
-        versionName: String,
+        @Suppress("UNUSED_PARAMETER") versionName: String,
         channelShort: String,
         onBack: () -> Unit,
         onNavigate: (String) -> Unit,

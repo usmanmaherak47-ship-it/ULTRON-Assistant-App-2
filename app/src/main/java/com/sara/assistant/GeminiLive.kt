@@ -161,11 +161,11 @@ class GeminiLive(private val key: String, private val model: String, private val
         val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$key"
         val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build()
         ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
-            override fun onOpen(w: WebSocket, r: Response) { if (!dead) w.send(setup()) }
-            override fun onMessage(w: WebSocket, text: String) { if (!dead) handle(text) }
-            override fun onMessage(w: WebSocket, bytes: ByteString) { if (!dead) handle(bytes.utf8()) }
-            override fun onFailure(w: WebSocket, t: Throwable, r: Response?) { if (!dead) cb.onState("error: " + LiveModels.describe(t, r)) }
-            override fun onClosed(w: WebSocket, code: Int, reason: String) { if (!dead) cb.onState("closed " + LiveModels.explain(code, reason).ifBlank { "code $code" }) }
+            override fun onOpen(webSocket: WebSocket, response: Response) { if (!dead) webSocket.send(setup()) }
+            override fun onMessage(webSocket: WebSocket, text: String) { if (!dead) handle(text) }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) { if (!dead) handle(bytes.utf8()) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { if (!dead) cb.onState("error: " + LiveModels.describe(t, response)) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { if (!dead) cb.onState("closed " + LiveModels.explain(code, reason).ifBlank { "code $code" }) }
         })
     }
 

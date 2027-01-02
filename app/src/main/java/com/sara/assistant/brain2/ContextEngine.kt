@@ -32,7 +32,7 @@ object ContextEngine {
         userName: String,
         preferredLanguage: String,
         replyStyle: String,
-        query: String,
+        @Suppress("UNUSED_PARAMETER") query: String,
         retrievedMemories: List<MemoryRecord>,
         activeMissionText: String = "",
         aiRulesText: String = "",

@@ -400,7 +400,7 @@ Return ONLY JSON: {"steps":["step 1","step 2","step 3"]}"""
         var same = 0
         var badLlm = 0
         var blankScreen = 0
-        var activePlanIdx = 0
+        var activePlanIdx: Int
         for (step in 1..MAX_STEPS) {
             if (stopFlag) { finalizePlan(t, "stopped"); finish(ctx, t, "stopped", "user ne roka"); return }
             while (paused && !stopFlag) sleep(500)

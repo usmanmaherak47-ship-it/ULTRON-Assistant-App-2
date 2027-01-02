@@ -180,12 +180,15 @@ $gap"""
         val studioSummary = try {
             val statuses = ConnectorManager.allStatuses().take(5)
             val lines = statuses.joinToString("\n") { acc ->
-                val savedName = acc.accountName.ifBlank { WebSessionChecker.savedAccountName(acc.provider.name.lowercase()) }
+                val pKey = acc.provider.name.lowercase()
+                val savedName = acc.accountName.ifBlank { WebSessionChecker.savedAccountName(pKey) }
                 val stLabel = if (acc.status == ConnectionStatus.CONNECTED) "CONNECTED" else acc.status.label
-                val urlHint = WebSessionChecker.studioUrl(acc.provider.name.lowercase())
+                val urlHint = WebSessionChecker.studioUrl(pKey)
+                val perms = com.sara.assistant.connectors.ConnectorPermissions.promptSummary(pKey)
                 "- ${acc.provider.label}: $stLabel" +
                     (if (savedName.isNotBlank()) " (Account/Channel: $savedName)" else "") +
-                    " | Studio URL: $urlHint"
+                    " | Studio URL: $urlHint" +
+                    (if (perms.isNotBlank()) " | $perms" else "")
             }
             "== CONNECTED STUDIOS & ACCOUNTS (100% Free In-App Web Portals) ==\n" +
                 "$lines\n" +

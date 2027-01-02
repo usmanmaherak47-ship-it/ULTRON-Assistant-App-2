@@ -307,8 +307,8 @@ object ConnectionsHub {
     fun build(
         ctx: Context,
         onRefresh: () -> Unit,
-        onOpenAiSettings: () -> Unit = {},
-        onOpenCloudBackend: () -> Unit = {},
+        @Suppress("UNUSED_PARAMETER") onOpenAiSettings: () -> Unit = {},
+        @Suppress("UNUSED_PARAMETER") onOpenCloudBackend: () -> Unit = {},
         onOpenStudioInBrowser: (String) -> Unit = { url -> WebAgent.userLoad(url) }
     ): View {
         val d = ctx.resources.displayMetrics.density
@@ -514,7 +514,7 @@ object ConnectionsHub {
 
             val bar = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100
-                progressDrawable.setColorFilter(SettingsObsidian.CRIMSON_STROKE, android.graphics.PorterDuff.Mode.SRC_IN)
+                progressTintList = android.content.res.ColorStateList.valueOf(SettingsObsidian.CRIMSON_STROKE)
             }
             shell.addView(bar, LinearLayout.LayoutParams(-1, dp(3)))
 
@@ -615,7 +615,7 @@ object ConnectionsHub {
             dlg.setOnDismissListener {
                 if (!finished) {
                     finished = true
-                    try { webRef?.destroy() } catch (_: Throwable) { }
+                    try { w.destroy() } catch (_: Throwable) { }
                 }
             }
             dlg.show()

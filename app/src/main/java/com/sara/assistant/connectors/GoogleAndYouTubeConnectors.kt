@@ -171,6 +171,9 @@ open class GoogleApiClient(
     }
 
     fun searchDrive(query: String): ConnectorResult {
+        if (!ConnectorPermissions.isEnabled("google", "drive")) {
+            return ConnectorResult(false, ConnectorProvider.GOOGLE, ConnectionStatus.PERMISSION_REQUIRED, "Google Drive access is turned OFF in Connectors → Google.")
+        }
         if (tokenProvider().isBlank()) return ConnectorResult(false, ConnectorProvider.GOOGLE, ConnectionStatus.AUTHORIZATION_REQUIRED, "Connect Google account with Drive scope first.")
         if (!GoogleOAuthManager.scopePresent("drive")) {
             return ConnectorResult(false, ConnectorProvider.GOOGLE, ConnectionStatus.PERMISSION_REQUIRED, "Missing Google Drive scope (drive.metadata.readonly).")
@@ -187,6 +190,9 @@ open class GoogleApiClient(
     }
 
     fun listCalendarEvents(): ConnectorResult {
+        if (!ConnectorPermissions.isEnabled("google", "calendar")) {
+            return ConnectorResult(false, ConnectorProvider.GOOGLE, ConnectionStatus.PERMISSION_REQUIRED, "Google Calendar access is turned OFF in Connectors → Google.")
+        }
         if (tokenProvider().isBlank()) return ConnectorResult(false, ConnectorProvider.GOOGLE, ConnectionStatus.AUTHORIZATION_REQUIRED, "Connect Google account with Calendar scope first.")
         if (!GoogleOAuthManager.scopePresent("calendar")) {
             return ConnectorResult(false, ConnectorProvider.GOOGLE, ConnectionStatus.PERMISSION_REQUIRED, "Missing Google Calendar scope (calendar.readonly).")
@@ -280,6 +286,9 @@ class YouTubeConnector(
     }
 
     fun analyticsReport(startDate: String, endDate: String): ConnectorResult {
+        if (!ConnectorPermissions.isEnabled("youtube", "analytics")) {
+            return ConnectorResult(false, ConnectorProvider.YOUTUBE, ConnectionStatus.PERMISSION_REQUIRED, "Read analytics is turned OFF in Connectors → YouTube.")
+        }
         if (tokenProvider().isBlank()) return ConnectorResult(false, ConnectorProvider.YOUTUBE, ConnectionStatus.AUTHORIZATION_REQUIRED, "Connect Google account with YouTube Analytics scope.")
         val url = "https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=$startDate&endDate=$endDate&metrics=views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost"
         return try {
@@ -297,6 +306,9 @@ class YouTubeConnector(
     }
 
     fun listComments(videoId: String): ConnectorResult {
+        if (!ConnectorPermissions.isEnabled("youtube", "comments")) {
+            return ConnectorResult(false, ConnectorProvider.YOUTUBE, ConnectionStatus.PERMISSION_REQUIRED, "Comments permission is turned OFF in Connectors → YouTube.")
+        }
         if (tokenProvider().isBlank()) return ConnectorResult(false, ConnectorProvider.YOUTUBE, ConnectionStatus.AUTHORIZATION_REQUIRED, "Connect Google account with YouTube scope.")
         if (videoId.isBlank()) return ConnectorResult(false, ConnectorProvider.YOUTUBE, ConnectionStatus.NOT_CONFIGURED, "Provide a valid YouTube videoId.")
         return try {

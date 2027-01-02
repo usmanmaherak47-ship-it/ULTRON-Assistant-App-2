@@ -594,7 +594,7 @@ object ProStudioScreens {
             } catch (_: Throwable) { emptyList() }
             val mapped = pkgs.mapNotNull { pi ->
                 val ai = pi.applicationInfo ?: return@mapNotNull null
-                val lbl = ai.loadLabel(pm)?.toString().orEmpty().ifBlank { pi.packageName }
+                val lbl = ai.loadLabel(pm).toString().ifBlank { pi.packageName }
                 val isSys = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                 val perms = pi.requestedPermissions?.toList().orEmpty()
                 InspectedApp(lbl, pi.packageName, pi.versionName ?: "?", ai.targetSdkVersion, perms.size, perms, isSys)

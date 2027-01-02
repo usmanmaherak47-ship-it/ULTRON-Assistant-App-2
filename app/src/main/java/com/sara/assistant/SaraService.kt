@@ -45,9 +45,14 @@ class SaraService : Service() {
         nm.createNotificationChannel(NotificationChannel("sara", "ULTRON", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, SaraService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
+        val action = Notification.Action.Builder(
+            android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_pause),
+            "Band karo",
+            stop
+        ).build()
         val n = Notification.Builder(this, "sara").setContentTitle("ULTRON background mein active hai")
             .setContentText("Tap karke app kholo").setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentIntent(pi).addAction(android.R.drawable.ic_media_pause, "Band karo", stop).build()
+            .setContentIntent(pi).addAction(action).build()
         val hasMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
         try {
             if (Build.VERSION.SDK_INT >= 30 && hasMic) {

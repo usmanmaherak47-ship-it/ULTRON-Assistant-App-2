@@ -14,10 +14,12 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -178,11 +180,12 @@ object WebAgent {
     @SuppressLint("SetJavaScriptEnabled")
     fun ensure(activity: Context): WebView {
         loadHistory()
+        val lightCtx = ContextThemeWrapper(activity, android.R.style.Theme_Material_Light_NoActionBar)
         web?.let { w ->
-            (w.context as? MutableContextWrapper)?.baseContext = activity
+            (w.context as? MutableContextWrapper)?.baseContext = lightCtx
             return w
         }
-        val w = WebView(MutableContextWrapper(activity))
+        val w = WebView(MutableContextWrapper(lightCtx))
         val s = w.settings
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
@@ -198,6 +201,13 @@ object WebAgent {
         s.allowFileAccess = false
         s.allowContentAccess = false
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        s.textZoom = 80
+        if (Build.VERSION.SDK_INT >= 33) {
+            try { s.isAlgorithmicDarkeningAllowed = false } catch (_: Throwable) { }
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            @Suppress("DEPRECATION")
+            try { s.forceDark = WebSettings.FORCE_DARK_OFF } catch (_: Throwable) { }
+        }
         // Embedded-WebView marker hata do taaki Google/YouTube normal mobile page dein.
         try {
             s.userAgentString = s.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
@@ -205,7 +215,7 @@ object WebAgent {
         try {
             CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(w, true) }
         } catch (_: Throwable) { }
-        w.setBackgroundColor(Color.BLACK)
+        w.setBackgroundColor(Color.WHITE)
         w.isVerticalScrollBarEnabled = false
         w.isHorizontalScrollBarEnabled = false
         w.overScrollMode = View.OVER_SCROLL_NEVER
@@ -218,7 +228,12 @@ object WebAgent {
                 if (sc !in setOf("whatsapp", "tel", "mailto", "sms") &&
                     com.sara.assistant.connectors.WebSessionChecker.isBlockedAppScheme(uStr)
                 ) {
-                    note("Native app redirect blocked — ULTRON Studio active")
+                    val curHost = (v.url ?: "").lowercase()
+                    if (curHost.contains("youtube") || curHost.contains("facebook") || curHost.contains("tiktok") || curHost.contains("instagram")) {
+                        note("ULTRON Studio active")
+                    } else {
+                        note("Google.com")
+                    }
                     return true
                 }
                 // whatsapp:, tel:, mailto:, sms: jaise utility links se asli app khul jaye.
@@ -252,6 +267,9 @@ object WebAgent {
                 onProgress?.invoke(100)
                 if (url != null) onUrl?.invoke(url)
                 val u = url.orEmpty()
+                if (u.contains("google.", true)) {
+                    v.evaluateJavascript("try{document.documentElement.style.colorScheme='light';}catch(_){}", null)
+                }
                 val email = Store.s("email").trim()
                 if (email.isNotEmpty() && u.contains("accounts.google.com")) {
                     // Sirf email bharta hai. Password kabhi save ya type nahi hota.
@@ -270,12 +288,13 @@ object WebAgent {
                 }
                 if (studioProvider != null && com.sara.assistant.connectors.WebSessionChecker.hasLiveCookies(studioProvider)) {
                     com.sara.assistant.connectors.WebSessionChecker.setWebFlagged(studioProvider, true)
-                    v.evaluateJavascript(com.sara.assistant.connectors.WebSessionChecker.extractIdentityJs(studioProvider)) { res ->
-                        val clean = res?.trim('"')?.replace("\\\"", "\"")?.trim().orEmpty()
-                        if (clean.isNotBlank() && clean != "null") {
-                            com.sara.assistant.connectors.WebSessionChecker.saveAccountName(studioProvider, clean)
-                        }
-                    }
+                    v.postDelayed({
+                        try {
+                            v.evaluateJavascript(com.sara.assistant.connectors.ConnectorSyncEngine.extractFullProfileJs(studioProvider)) { res ->
+                                com.sara.assistant.connectors.ConnectorSyncEngine.applyExtractedJson(v.context.applicationContext, studioProvider, res)
+                            }
+                        } catch (_: Throwable) { }
+                    }, 900L)
                 }
             }
 
@@ -328,7 +347,7 @@ object WebAgent {
         }
         web = w
         // Load a tiny zero-network placeholder until the user or agent opens a URL, saving ~60-120 MB on launch.
-        w.loadDataWithBaseURL(null, "<html><body style='margin:0;background:#080204;color:#ff8a95;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;font-size:14px'><div><b style='color:#ff2d42'>ULTRON Browser</b><br><span style='color:#a89094;font-size:12px'>Tap Home, YouTube, ChatGPT or search</span></div></body></html>", "text/html", "utf-8", null)
+        w.loadDataWithBaseURL(null, "<html><body style='margin:0;background:#FFFFFF;color:#0C1C44;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;font-size:14px'><div><b style='color:#1A6BFF'>ULTRON Browser</b><br><span style='color:#5A6E8C;font-size:12px'>Tap Home, YouTube, ChatGPT or search</span></div></body></html>", "text/html", "utf-8", null)
         return w
     }
 
@@ -483,9 +502,13 @@ object WebAgent {
     }
 
     private fun ensureVisible(): String? {
-        if (web == null && Brain.ui == null) return "ULTRON ki screen band hai. App kholo, phir browser chalega."
+        if (web == null && Brain.ui == null && onNeedWeb == null) return "ULTRON ki screen band hai. App kholo, phir browser chalega."
         if (web?.parent != null) return null
-        Brain.ui?.showBrowser()
+        if (onNeedWeb != null) {
+            main.post { onNeedWeb?.invoke("about:blank") }
+        } else {
+            Brain.ui?.showBrowser()
+        }
         repeat(25) { if (web?.parent != null) return null; Thread.sleep(100) }
         return if (web != null) null else "Browser abhi tayyar nahi. ULTRON ki home screen kholo."
     }
@@ -641,7 +664,12 @@ class BrowserOverlay(private val act: Context) : FrameLayout(act) {
     private val virtualZoom = 2.2f   // page ko bada viewport milta hai, phir chhota dikhta hai: scroll kam
     private val progCb: (Int) -> Unit = { p -> post { setProgress(p) } }
     private val urlCb: (String) -> Unit = { u -> post { if (!urlBox.hasFocus()) urlBox.setText(u) } }
-    private val needWebCb: (String) -> Unit = { u -> post { ensureWeb().loadUrl(u) } }
+    private val needWebCb: (String) -> Unit = { u ->
+        post {
+            val w = ensureWeb()
+            if (u != "about:blank") w.loadUrl(u)
+        }
+    }
 
     private fun ensureWeb(): WebView {
         val existing = web

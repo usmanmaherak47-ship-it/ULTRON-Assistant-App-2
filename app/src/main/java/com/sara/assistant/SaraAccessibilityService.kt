@@ -42,6 +42,30 @@ class SaraAccessibilityService : AccessibilityService() {
 
     private var cursor: AiraCursorOverlay? = null
 
+    private fun showCursorClick(x: Float, y: Float, typing: Boolean = false) {
+        if (Store.b("acc_cursor", true)) cursor?.showClick(x, y, typing)
+    }
+
+    private fun showCursorSwipe(x1: Float, y1: Float, x2: Float, y2: Float) {
+        if (Store.b("acc_cursor", true)) cursor?.showSwipe(x1, y1, x2, y2)
+    }
+
+    fun previewCursorGesture(): String {
+        val rs = realSize()
+        showCursorClick(rs.x * 0.52f, rs.y * 0.48f, typing = false)
+        val pkg = activePkg().ifBlank { packageName }
+        val nodeCount = try {
+            val r = rootInActiveWindow
+            if (r != null && Store.b("acc_screen_read", true)) {
+                val out = ArrayList<El>()
+                collect(r, out, StringBuilder(), rs.x, rs.y, 0)
+                out.size
+            } else 0
+        } catch (_: Throwable) { 0 }
+        Privacy.log("accessibility_test", "$pkg ($nodeCount nodes)")
+        return "Accessibility active • $pkg • $nodeCount interactive nodes detected"
+    }
+
     override fun onServiceConnected() {
         inst = this
         try { cursor = AiraCursorOverlay(this) } catch (_: Throwable) { }
@@ -139,6 +163,7 @@ class SaraAccessibilityService : AccessibilityService() {
     }
 
     fun readScreen(): String {
+        if (!Store.b("acc_screen_read", true)) return "Screen Reading disabled in Device > Accessibility."
         val root = root() ?: return "screen padh nahi paa rahi (koi window active nahi, phone lock to nahi?)"
         val pkg = root.packageName?.toString() ?: ""
         if (Privacy.blocked(pkg)) {
@@ -160,6 +185,7 @@ class SaraAccessibilityService : AccessibilityService() {
 
     // ---- typing ----
     fun typeText(t: String, replace: Boolean = false): Boolean {
+        if (!Store.b("acc_type_text", true)) return false
         val root = root() ?: return false
         var n: AccessibilityNodeInfo? = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (n == null || !n.isEditable) n = bestEditable(root)
@@ -171,7 +197,7 @@ class SaraAccessibilityService : AccessibilityService() {
         }
         try {
             val nr = Rect(); n.getBoundsInScreen(nr)
-            if (!nr.isEmpty) cursor?.showClick(nr.centerX().toFloat(), nr.centerY().toFloat(), typing = true)
+            if (!nr.isEmpty) showCursorClick(nr.centerX().toFloat(), nr.centerY().toFloat(), typing = true)
         } catch (_: Throwable) { }
         val showing = n.isShowingHintText
         val cur = if (!replace && n.text != null && !showing) n.text.toString() else ""
@@ -246,6 +272,7 @@ class SaraAccessibilityService : AccessibilityService() {
     }
 
     fun clickText(t: String, skipEditable: Boolean = false, force: Boolean = false): Boolean {
+        if (!Store.b("acc_auto_click", true)) { lastClickNote = "Auto Click disabled in Device > Accessibility"; return false }
         val n = locate(t, skipEditable)
         if (n == null) { lastClickNote = "'$t' naam ka item screen par nahi mila (read_screen se sahi naam dekho)"; return false }
         if (Privacy.blocked(activePkg())) { lastClickNote = "protected app"; return false }
@@ -274,6 +301,7 @@ class SaraAccessibilityService : AccessibilityService() {
     }
 
     fun longClickText(t: String): Boolean {
+        if (!Store.b("acc_auto_click", true)) { lastClickNote = "Auto Click disabled in Device > Accessibility"; return false }
         val n = locate(t, false)
         if (n == null) { lastClickNote = "'$t' naam ka item screen par nahi mila"; return false }
         val r = Rect(); n.getBoundsInScreen(r)
@@ -281,6 +309,7 @@ class SaraAccessibilityService : AccessibilityService() {
     }
 
     fun clickIndex(i: Int, force: Boolean = false): Boolean {
+        if (!Store.b("acc_auto_click", true)) { lastClickNote = "Auto Click disabled in Device > Accessibility"; return false }
         val e = els.getOrNull(i - 1)
         if (e == null) { lastClickNote = "#$i number list mein nahi hai, pehle read_screen karo"; return false }
         if (System.currentTimeMillis() - elsAt > 45_000L) { lastClickNote = "list purani ho gayi, read_screen dobara karo"; return false }
@@ -310,7 +339,7 @@ class SaraAccessibilityService : AccessibilityService() {
                     val area = cr.width().toLong() * cr.height()
                     if (cr.contains(u.centerX(), u.centerY()) && area <= nodeArea * 6L && c.performAction(act)) {
                         lastClickPath = "action"
-                        cursor?.showClick(u.centerX().toFloat(), u.centerY().toFloat(), typing = false)
+                        showCursorClick(u.centerX().toFloat(), u.centerY().toFloat(), typing = false)
                         return true
                     }
                     break   // bada container mila: uske click par bharosa nahi
@@ -322,7 +351,7 @@ class SaraAccessibilityService : AccessibilityService() {
         lastClickPath = "gesture"
         val x = u.centerX().toFloat()
         val y = u.centerY().toFloat()
-        cursor?.showClick(x, y, typing = false)
+        showCursorClick(x, y, typing = false)
         val ok = if (long) gesture(Path().apply { moveTo(x, y) }, 700) else tapPx(x, y)
         if (!ok) lastClickNote = "ungli-tap poora nahi hua"
         return ok
@@ -346,11 +375,12 @@ class SaraAccessibilityService : AccessibilityService() {
     }
 
     fun tapPx(x: Float, y: Float): Boolean {
-        cursor?.showClick(x, y, typing = false)
+        showCursorClick(x, y, typing = false)
         return gesture(Path().apply { moveTo(x, y) }, 45)
     }
 
     fun tap(xp: Float, yp: Float): Boolean {
+        if (!Store.b("acc_auto_click", true)) { lastClickNote = "Auto Click disabled in Device > Accessibility"; return false }
         if (Privacy.blocked(activePkg())) { lastClickNote = "protected app"; return false }
         val rs = realSize()
         return tapPx(rs.x * xp, rs.y * yp)
@@ -420,10 +450,10 @@ class SaraAccessibilityService : AccessibilityService() {
         val h = rs.y.toFloat()
         val p = Path()
         when (dir.lowercase()) {
-            "up" -> { p.moveTo(w / 2f, h * 0.75f); p.lineTo(w / 2f, h * 0.25f); cursor?.showSwipe(w / 2f, h * 0.75f, w / 2f, h * 0.25f) }
-            "down" -> { p.moveTo(w / 2f, h * 0.25f); p.lineTo(w / 2f, h * 0.75f); cursor?.showSwipe(w / 2f, h * 0.25f, w / 2f, h * 0.75f) }
-            "left" -> { p.moveTo(w * 0.8f, h / 2f); p.lineTo(w * 0.2f, h / 2f); cursor?.showSwipe(w * 0.8f, h / 2f, w * 0.2f, h / 2f) }
-            "right" -> { p.moveTo(w * 0.2f, h / 2f); p.lineTo(w * 0.8f, h / 2f); cursor?.showSwipe(w * 0.2f, h / 2f, w * 0.8f, h / 2f) }
+            "up" -> { p.moveTo(w / 2f, h * 0.75f); p.lineTo(w / 2f, h * 0.25f); showCursorSwipe(w / 2f, h * 0.75f, w / 2f, h * 0.25f) }
+            "down" -> { p.moveTo(w / 2f, h * 0.25f); p.lineTo(w / 2f, h * 0.75f); showCursorSwipe(w / 2f, h * 0.25f, w / 2f, h * 0.75f) }
+            "left" -> { p.moveTo(w * 0.8f, h / 2f); p.lineTo(w * 0.2f, h / 2f); showCursorSwipe(w * 0.8f, h / 2f, w * 0.2f, h / 2f) }
+            "right" -> { p.moveTo(w * 0.2f, h / 2f); p.lineTo(w * 0.8f, h / 2f); showCursorSwipe(w * 0.2f, h / 2f, w * 0.8f, h / 2f) }
             else -> return false
         }
         return gesture(p, 120)

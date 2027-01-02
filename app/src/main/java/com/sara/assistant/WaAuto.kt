@@ -158,10 +158,15 @@ $facts"""
             nm.createNotificationChannel(NotificationChannel("sara_wa", "ULTRON WhatsApp drafts", NotificationManager.IMPORTANCE_DEFAULT))
             val i = Intent(ctx, WaReplyReceiver::class.java).putExtra("who", who).putExtra("text", reply)
             val pi = PendingIntent.getBroadcast(ctx, who.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val action = Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(ctx, android.R.drawable.ic_menu_send),
+                "Bhejo",
+                pi
+            ).build()
             val n = Notification.Builder(ctx, "sara_wa").setSmallIcon(android.R.drawable.ic_dialog_email)
                 .setContentTitle("$who: $msg").setContentText("Draft: $reply")
                 .setStyle(Notification.BigTextStyle().bigText("$who: $msg\n\nDraft jawab: $reply"))
-                .addAction(android.R.drawable.ic_menu_send, "Bhejo", pi).setAutoCancel(true).build()
+                .addAction(action).setAutoCancel(true).build()
             nm.notify(who.hashCode(), n)
         } catch (e: Exception) { }
     }

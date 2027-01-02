@@ -4,5 +4,5 @@ package com.sara.assistant
 object Mood {
     fun current(): String = "Off"
     fun prompt(): String = "Neutral, professional, analytical operating style. No roleplay or unsolicited nudges."
-    fun nudge(index: Int): String = ""
+    fun nudge(@Suppress("UNUSED_PARAMETER") index: Int): String = ""
 }

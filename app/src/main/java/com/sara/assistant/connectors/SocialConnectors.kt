@@ -103,6 +103,9 @@ object FacebookPageConnector {
     }
 
     fun publishPost(message: String): ConnectorResult {
+        if (!ConnectorPermissions.isEnabled("facebook", "publish")) {
+            return ConnectorResult(false, ConnectorProvider.FACEBOOK, ConnectionStatus.PERMISSION_REQUIRED, "Publish posts is turned OFF in Connectors → Facebook.")
+        }
         val tok = token()
         val pid = selectedPageId()
         if (tok.isBlank()) return ConnectorResult(false, ConnectorProvider.FACEBOOK, ConnectionStatus.NOT_CONFIGURED, "Facebook token not configured.")
@@ -123,6 +126,9 @@ object FacebookPageConnector {
     }
 
     fun insights(): ConnectorResult {
+        if (!ConnectorPermissions.isEnabled("facebook", "insights")) {
+            return ConnectorResult(false, ConnectorProvider.FACEBOOK, ConnectionStatus.PERMISSION_REQUIRED, "Insights is turned OFF in Connectors → Facebook.")
+        }
         val tok = token()
         val pid = selectedPageId()
         if (tok.isBlank() || pid.isBlank()) return ConnectorResult(false, ConnectorProvider.FACEBOOK, ConnectionStatus.NOT_CONFIGURED, "Connect Facebook & select a Page first.")
@@ -232,6 +238,9 @@ object InstagramConnector {
     }
 
     fun publishImage(imageUrl: String, caption: String): ConnectorResult {
+        if (!ConnectorPermissions.isEnabled("instagram", "posts")) {
+            return ConnectorResult(false, ConnectorProvider.INSTAGRAM, ConnectionStatus.PERMISSION_REQUIRED, "Posts and Reels is turned OFF in Connectors → Instagram.")
+        }
         val tok = token()
         val id = accountId()
         if (tok.isBlank() || id.isBlank()) return ConnectorResult(false, ConnectorProvider.INSTAGRAM, ConnectionStatus.NOT_CONFIGURED, "Configure Instagram Professional account first.")
@@ -318,6 +327,9 @@ object TikTokConnector {
     }
 
     fun uploadDraft(title: String): ConnectorResult {
+        if (!ConnectorPermissions.isEnabled("tiktok", "post")) {
+            return ConnectorResult(false, ConnectorProvider.TIKTOK, ConnectionStatus.PERMISSION_REQUIRED, "Post videos is turned OFF in Connectors → TikTok.")
+        }
         val tok = token()
         if (tok.isBlank()) return ConnectorResult(false, ConnectorProvider.TIKTOK, ConnectionStatus.NOT_CONFIGURED, "Configure TikTok token first.")
         return ConnectorResult(false, ConnectorProvider.TIKTOK, ConnectionStatus.APP_REVIEW_REQUIRED,
@@ -384,7 +396,7 @@ object ConnectorManager {
         return "CONNECTORS: $connected/${list.size} active | RemoteWS=${WorkstationManager.remote.status().label} | Research=${if (AiraResearchEngine.primaryProvider.isConfigured()) "READY" else "NOT_CONFIGURED"}"
     }
 
-    fun disconnectAll(ctx: Context) {
+    fun disconnectAll(@Suppress("UNUSED_PARAMETER") ctx: Context) {
         GoogleOAuthManager.disconnect()
         FacebookPageConnector.disconnect()
         InstagramConnector.disconnect()

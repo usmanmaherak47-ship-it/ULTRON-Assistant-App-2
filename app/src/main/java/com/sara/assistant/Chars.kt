@@ -94,7 +94,7 @@ object Chars {
     fun activeBitmap(ctx: Context): Bitmap? = activeFile(ctx)?.let { bitmap(it) }
 
     // ---------- add / delete ----------
-    fun delete(ctx: Context, f: File) {
+    fun delete(@Suppress("UNUSED_PARAMETER") ctx: Context, f: File) {
         val wasActive = activeName() == f.name
         f.delete()
         File(f.parentFile, f.nameWithoutExtension + "." + f.extension + ".orig").delete()
@@ -109,7 +109,7 @@ object Chars {
     fun hasOrig(f: File) = orig(f).exists()
 
     /** Ek rang ka background hatata hai (kinaron se flood-fill). Nayi PNG file banati hai; asli .orig mein bachti hai. */
-    fun removeBg(ctx: Context, f: File, tol: Int = 46): File? {
+    fun removeBg(@Suppress("UNUSED_PARAMETER") ctx: Context, f: File, tol: Int = 46): File? {
         val src = decode(f, 1400) ?: return null
         if (!orig(f).exists()) f.copyTo(orig(f), true)
         val w = src.width
@@ -171,7 +171,7 @@ object Chars {
     }
 
     /** Background hatane se pehle ki image wapas (jpg ya png jaisi pehle thi). */
-    fun restoreOrig(ctx: Context, f: File): File? {
+    fun restoreOrig(@Suppress("UNUSED_PARAMETER") ctx: Context, f: File): File? {
         val o = orig(f)
         if (!o.exists()) return null
         val back = File(f.parentFile, f.nameWithoutExtension + ".jpg")

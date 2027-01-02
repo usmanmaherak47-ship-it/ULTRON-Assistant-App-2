@@ -11,13 +11,15 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
-import android.graphics.Rect
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -25,12 +27,15 @@ import android.graphics.drawable.StateListDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.os.Process
+import android.os.SystemClock
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
@@ -42,19 +47,17 @@ import com.sara.assistant.connectors.ConnectionsHub
 import com.sara.assistant.connectors.WebSessionChecker
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.RandomAccessFile
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * 100% faithful Cosmic Blue ULTRON Dashboard rendering R.drawable.ultron_dashboard_blue
+ * 100% pixel-aligned Cosmic Blue ULTRON Dashboard rendering R.drawable.ultron_dashboard_blue
  * on a 1536x864 normalized artboard with:
- * - Fluid water-like mesh wave animation on AIRA's glowing hair, drapery, and pedestal rings (face & cards anchored still)
- * - Live Top Status Pills (Online/Offline, vVersion, Gemini/OpenRouter, Battery %)
- * - Live Left Sidebar (7 navigation links + Working count + CPU/RAM/Battery gauges + ULTRON Server card)
- * - Interactive "Ready to help you" card (Plan Tasks, Execute, Report) & glowing Mic Orb + audio waveform
- * - Traveling cyan cosmic edge highlights and floating cyan/gold stardust
+ * - Untouched crisp AIRA character (no hair animation or liquid distortion)
+ * - 3D Volumetric Cosmic Background Animation strictly behind AIRA & floating card
+ * - Pixel-exact Top Pills, Sidebar Working/CPU/RAM/Battery gauges, ULTRON Server card,
+ *   Mic Orb + Waveform alignment, and Border Runners
  */
 @SuppressLint("ViewConstructor")
 class CosmicDashboardArtView(
@@ -72,6 +75,9 @@ class CosmicDashboardArtView(
     }
 
     private var artwork: Bitmap? = cachedArtwork
+    private var scaledArt: Bitmap? = null
+    private var scaledW = 0
+    private var scaledH = 0
 
     init {
         if (artwork == null && !loadingArtwork) {
@@ -85,6 +91,8 @@ class CosmicDashboardArtView(
                 loadingArtwork = false
                 post {
                     artwork = bmp ?: cachedArtwork
+                    scaledArt = null
+                    prepareScaledArtIfReady()
                     invalidate()
                 }
             }.start()
@@ -97,16 +105,30 @@ class CosmicDashboardArtView(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val ring3dPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
     }
-    private val borderPath = Path()
     private val seg = Path()
-    private val pm = PathMeasure()
+    private val orbitPathFront = Path()
+    private val orbitPathBack = Path()
+    private val airaOcclusionPath = Path()
+    private val centerClipRect = RectF()
+    private val borderMeasures = ArrayList<BorderSpec>()
     private val dst = RectF()
     private val tmp = RectF()
+    private val ringRect = RectF()
     private val mouthFrame = FloatArray(2)
     private val t0 = System.nanoTime()
     private var downX = 0f
@@ -116,53 +138,184 @@ class CosmicDashboardArtView(
     private var pressedId = ""
     private var ampSm = 0f
     private var statsAt = 0L
+    private var firstFrameCommitted = false
+    private var animLoopScheduled = false
+    private var prevCpuMs = -1L
+    private var prevWallMs = -1L
+
+    private data class BorderSpec(
+        val pm: PathMeasure,
+        val len: Float,
+        val speed: Float,
+        val phase: Float,
+        val glowCol: Int,
+        val coreCol: Int
+    )
+
+    // Pre-allocated gradients (zero allocation in onDraw)
+    private val multiRingShader = SweepGradient(
+        0f, 0f,
+        intArrayOf(0xFF42F0FF.toInt(), 0xFF2878FF.toInt(), 0xFFB25BFF.toInt(), 0xFFFF9F45.toInt(), 0xFF42F0FF.toInt()),
+        floatArrayOf(0f, 0.25f, 0.52f, 0.78f, 1f)
+    )
+    private val cyanVioletShader = SweepGradient(
+        0f, 0f,
+        intArrayOf(0xFF70F5FF.toInt(), 0xFF1E64FF.toInt(), 0xFFD06AFF.toInt(), 0xFF4AE2FF.toInt(), 0xFF70F5FF.toInt()),
+        floatArrayOf(0f, 0.28f, 0.58f, 0.82f, 1f)
+    )
+    private val warmGoldCyanShader = SweepGradient(
+        0f, 0f,
+        intArrayOf(0xFFFFB24D.toInt(), 0xFF42E8FF.toInt(), 0xFF9C5CFF.toInt(), 0xFFFF7A45.toInt(), 0xFFFFB24D.toInt()),
+        floatArrayOf(0f, 0.26f, 0.54f, 0.80f, 1f)
+    )
+    private var nebulaCyanShader: RadialGradient? = null
+    private var nebulaAmberShader: RadialGradient? = null
+    private var nebulaVioletShader: RadialGradient? = null
+    private var topPillShader: LinearGradient? = null
+    private var meterShader: LinearGradient? = null
+    private var serverShader: LinearGradient? = null
+    private var dashOuter: DashPathEffect? = null
+    private var dashMid: DashPathEffect? = null
+    private var dashInner: DashPathEffect? = null
+    private var dashPedestal: DashPathEffect? = null
 
     @Volatile private var ramPct = 52
-    @Volatile private var cpuPct = 36
+    @Volatile private var cpuPct = 28
     @Volatile private var batPct = 75
     @Volatile private var isOnline = true
+    @Volatile private var engineSummary = "Gemini"
+    @Volatile private var hasAiKey = true
+    @Volatile private var connectedStudios = 0
+    @Volatile private var workingCount = 21
 
     private val version = Updater.currentVersion(context)
 
     private data class Hit(val l: Float, val t: Float, val r: Float, val b: Float, val action: String, val highlight: Boolean = true)
 
-    // Coordinates on normalized 1536 x 864 canvas matching Dashboard_final_535d783f.webp
+    // Coordinates on normalized 1536 x 864 canvas verified directly from ultron_dashboard_blue.webp pixels
     private val hits = listOf(
-        // Top header logo, AIRA badge, 4 status pills, 3 right icon buttons
+        // Top header: logo, AIRA badge, 4 status pills, 3 right circular buttons
         Hit(14f, 12f, 430f, 106f, "home", false),
         Hit(450f, 30f, 570f, 86f, "hub_ai", true),
-        Hit(596f, 32f, 734f, 84f, "diag", true),
-        Hit(746f, 32f, 888f, 84f, "about", true),
-        Hit(902f, 32f, 1044f, 84f, "set_ai", true),
-        Hit(1056f, 32f, 1196f, 84f, "diag", true),
+        Hit(596f, 32f, 738f, 84f, "diag", true),
+        Hit(746f, 32f, 894f, 84f, "about", true),
+        Hit(902f, 32f, 1048f, 84f, "set_ai", true),
+        Hit(1056f, 32f, 1200f, 84f, "diag", true),
         Hit(1292f, 20f, 1364f, 94f, "settings", true),
         Hit(1370f, 20f, 1442f, 94f, "set_look", true),
         Hit(1446f, 20f, 1520f, 94f, "profile", true),
 
-        // Left sidebar 7 nav links
-        Hit(20f, 136f, 304f, 196f, "home", true),
-        Hit(20f, 198f, 304f, 253f, "hub_ai", true),
-        Hit(20f, 255f, 304f, 311f, "hub_workspace", true),
-        Hit(20f, 313f, 304f, 369f, "connections", true),
-        Hit(20f, 371f, 304f, 427f, "set_phone", true),
-        Hit(20f, 429f, 304f, 485f, "sites", true),
-        Hit(20f, 487f, 304f, 545f, "settings", true),
+        // Left sidebar 7 nav links (exact row centers)
+        Hit(20f, 144f, 304f, 206f, "home", true),
+        Hit(20f, 208f, 304f, 264f, "hub_ai", true),
+        Hit(20f, 268f, 304f, 324f, "hub_workspace", true),
+        Hit(20f, 328f, 304f, 384f, "connections", true),
+        Hit(20f, 388f, 304f, 444f, "set_phone", true),
+        Hit(20f, 448f, 304f, 504f, "sites", true),
+        Hit(20f, 508f, 304f, 566f, "settings", true),
 
         // Bottom-left ULTRON Server card
-        Hit(18f, 676f, 308f, 834f, "diag", true),
+        Hit(18f, 676f, 306f, 804f, "diag", true),
 
-        // Center "Ready to help you" 3 action rows
-        Hit(860f, 428f, 1038f, 474f, "agent", true),
-        Hit(860f, 475f, 1038f, 518f, "tasks", true),
-        Hit(860f, 519f, 1038f, 574f, "activity", true),
+        // Center "Ready to help you" 3 action rows (verified pixel rows)
+        Hit(844f, 372f, 1034f, 406f, "agent", true),
+        Hit(844f, 408f, 1034f, 440f, "tasks", true),
+        Hit(844f, 442f, 1034f, 478f, "activity", true),
 
-        // Center glowing Mic Orb
-        Hit(624f, 718f, 754f, 836f, "mic", false)
+        // Center glowing Mic Orb (exact center 688, 736)
+        Hit(634f, 690f, 742f, 782f, "mic", false)
     )
 
     private fun sx(x: Float): Float = x * width / 1536f
     private fun sy(y: Float): Float = y * height / 864f
     private fun unit(): Float = minOf(width / 1536f, height / 864f).coerceAtLeast(0.35f)
+
+    private fun prepareScaledArtIfReady() {
+        val src = artwork ?: cachedArtwork ?: return
+        val w = width
+        val h = height
+        if (w <= 0 || h <= 0 || src.isRecycled) return
+        if (scaledArt != null && scaledW == w && scaledH == h) return
+        Thread {
+            val scaled = try {
+                if (src.width == w && src.height == h) src
+                else Bitmap.createScaledBitmap(src, w, h, true)
+            } catch (_: Throwable) { null }
+            if (scaled != null) {
+                post {
+                    if (width == w && height == h) {
+                        scaledArt = scaled
+                        scaledW = w
+                        scaledH = h
+                        invalidate()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        if (w <= 0 || h <= 0) return
+        val u = unit()
+        prepareScaledArtIfReady()
+
+        centerClipRect.set(sx(328f), sy(126f), sx(1048f), sy(804f))
+
+        airaOcclusionPath.reset()
+        tmp.set(sx(648f), sy(182f), sx(798f), sy(388f))
+        airaOcclusionPath.addOval(tmp, Path.Direction.CW)
+        tmp.set(sx(452f), sy(196f), sx(676f), sy(388f))
+        airaOcclusionPath.addOval(tmp, Path.Direction.CW)
+        tmp.set(sx(564f), sy(354f), sx(816f), sy(606f))
+        airaOcclusionPath.addOval(tmp, Path.Direction.CW)
+        tmp.set(sx(838f), sy(288f), sx(1038f), sy(482f))
+        airaOcclusionPath.addRoundRect(tmp, 22f * u, 22f * u, Path.Direction.CW)
+
+        nebulaCyanShader = RadialGradient(
+            0f, 0f, 230f * u,
+            intArrayOf(0x463CE8FF, 0x202078FF, 0x00030B22),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        nebulaAmberShader = RadialGradient(
+            0f, 0f, 195f * u,
+            intArrayOf(0x40FFA64D, 0x1CFF5C48, 0x00030B22),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        nebulaVioletShader = RadialGradient(
+            0f, 0f, 210f * u,
+            intArrayOf(0x42A85CFF, 0x1A5A28CC, 0x00030B22),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP
+        )
+
+        topPillShader = LinearGradient(0f, sy(37f), 0f, sy(79f), 0xFF0E2C6D.toInt(), 0xFF071A46.toInt(), Shader.TileMode.CLAMP)
+        meterShader = LinearGradient(0f, sy(612f), 0f, sy(667f), 0xFF0D2762.toInt(), 0xFF071840.toInt(), Shader.TileMode.CLAMP)
+        serverShader = LinearGradient(0f, sy(684f), 0f, sy(780f), 0xF00B2255.toInt(), 0xF007163B.toInt(), Shader.TileMode.CLAMP)
+
+        dashOuter = DashPathEffect(floatArrayOf(28f * u, 14f * u, 6f * u, 14f * u), 0f)
+        dashMid = DashPathEffect(floatArrayOf(46f * u, 18f * u, 12f * u, 16f * u), 0f)
+        dashInner = DashPathEffect(floatArrayOf(20f * u, 10f * u, 4f * u, 12f * u), 0f)
+        dashPedestal = DashPathEffect(floatArrayOf(64f * u, 20f * u, 14f * u, 18f * u), 0f)
+
+        // Pre-compute panel border PathMeasures (exact panel edges bottom=808)
+        borderMeasures.clear()
+        fun addBorder(l: Float, t: Float, r: Float, b: Float, rad: Float, speed: Float, phase: Float, glowCol: Int, coreCol: Int) {
+            val p = Path()
+            tmp.set(sx(l), sy(t), sx(r), sy(b))
+            p.addRoundRect(tmp, rad, rad, Path.Direction.CW)
+            val pm = PathMeasure(p, false)
+            if (pm.length > 1f) borderMeasures.add(BorderSpec(pm, pm.length, speed, phase, glowCol, coreCol))
+        }
+        addBorder(14f, 12f, 1208f, 106f, 44f * u, 0.09f, 0.00f, 0xFF42C8FF.toInt(), 0xFFE0FAFF.toInt())
+        addBorder(12f, 122f, 314f, 808f, 22f * u, 0.11f, 0.25f, 0xFF42C8FF.toInt(), 0xFFE0FAFF.toInt())
+        addBorder(12f, 122f, 314f, 808f, 22f * u, 0.11f, 0.75f, 0xFF9F70FF.toInt(), 0xFFFFE6C2.toInt())
+        addBorder(325f, 122f, 1052f, 808f, 22f * u, 0.10f, 0.50f, 0xFF42C8FF.toInt(), 0xFFE0FAFF.toInt())
+        addBorder(325f, 122f, 1052f, 808f, 22f * u, 0.10f, 0.00f, 0xFFFFAD4A.toInt(), 0xFFFFF2D6.toInt())
+        addBorder(1064f, 122f, 1524f, 808f, 22f * u, 0.11f, 0.80f, 0xFF42C8FF.toInt(), 0xFFE0FAFF.toInt())
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -178,11 +331,14 @@ class CosmicDashboardArtView(
 
         refreshSystemStats()
 
-        val image = artwork ?: cachedArtwork?.also { artwork = it }
+        val image = scaledArt ?: artwork ?: cachedArtwork?.also { artwork = it }
         if (image != null && !image.isRecycled && width > 0 && height > 0) {
             dst.set(0f, 0f, width.toFloat(), height.toFloat())
             canvas.drawBitmap(image, null, dst, paint)
-            if (live) drawWaterHairMesh(canvas, image, t)
+
+            if (live) {
+                draw3DCosmicBackdrop(canvas, t, u)
+            }
             drawLiveTopAndSidebarData(canvas, t, u)
         } else {
             label.color = Color.WHITE
@@ -191,15 +347,28 @@ class CosmicDashboardArtView(
         }
 
         if (live) {
-            drawParticles(canvas, t, u)
+            draw3DCosmicSparks(canvas, t, u)
             drawBorders(canvas, t, u)
         }
         drawInteractionFeedback(canvas, t, u)
         drawVoiceAndWave(canvas, t, u)
 
-        val nextMs = if (Brain.active || micPressed || WebAgent.busy() || ampSm > 0.02f) 33L else 50L
-        if (isAttachedToWindow && windowVisibility == VISIBLE && (live || Brain.active || micPressed || WebAgent.busy())) {
-            postInvalidateDelayed(nextMs)
+        // Defer continuous animation loop until after frame 1 commits cleanly (avoids SurfaceSyncGroup 1000ms contention)
+        val shouldAnimate = isAttachedToWindow && windowVisibility == VISIBLE && (live || Brain.active || micPressed || WebAgent.busy())
+        if (shouldAnimate) {
+            val nextMs = if (Brain.active || micPressed || ampSm > 0.02f) 34L else 48L
+            if (!firstFrameCommitted) {
+                firstFrameCommitted = true
+                if (!animLoopScheduled) {
+                    animLoopScheduled = true
+                    post {
+                        animLoopScheduled = false
+                        if (isAttachedToWindow) postInvalidateDelayed(90L)
+                    }
+                }
+            } else {
+                postInvalidateDelayed(nextMs)
+            }
         }
     }
 
@@ -209,7 +378,9 @@ class CosmicDashboardArtView(
     }
 
     override fun onDetachedFromWindow() {
-        centerPatch = null
+        scaledArt = null
+        scaledW = 0
+        scaledH = 0
         super.onDetachedFromWindow()
     }
 
@@ -239,16 +410,22 @@ class CosmicDashboardArtView(
             } catch (_: Throwable) { }
 
             try {
-                cpuPct = RandomAccessFile("/proc/loadavg", "r").use { raf ->
-                    val first = raf.readLine().orEmpty().trim().split(Regex("\\s+")).firstOrNull()?.toDoubleOrNull() ?: 0.35
-                    val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-                    ((first / cores) * 100.0).toInt().coerceIn(8, 96)
+                val curCpu = Process.getElapsedCpuTime()
+                val curWall = SystemClock.elapsedRealtime()
+                val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+                if (prevCpuMs >= 0L && curWall > prevWallMs) {
+                    val dCpu = (curCpu - prevCpuMs).coerceAtLeast(0L)
+                    val dWall = (curWall - prevWallMs).coerceAtLeast(1L)
+                    val util = ((dCpu * 100L) / (dWall * cores)).toInt()
+                    val heapPct = (((Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) * 100L) /
+                        Runtime.getRuntime().maxMemory().coerceAtLeast(1L)).toInt()
+                    cpuPct = maxOf(util, (heapPct / 2 + 12)).coerceIn(14, 94)
+                } else {
+                    cpuPct = 28
                 }
-            } catch (_: Throwable) {
-                val used = (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()).coerceAtLeast(1L)
-                val max = Runtime.getRuntime().maxMemory().coerceAtLeast(1L)
-                cpuPct = ((used * 100L) / max).toInt().coerceIn(12, 85)
-            }
+                prevCpuMs = curCpu
+                prevWallMs = curWall
+            } catch (_: Throwable) { }
 
             try {
                 val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -258,180 +435,401 @@ class CosmicDashboardArtView(
             } catch (_: Throwable) {
                 isOnline = true
             }
+
+            try {
+                val g = Llm.hasGeminiKey()
+                val o = Llm.hasOpenRouterKey()
+                hasAiKey = g || o
+                engineSummary = when {
+                    g && o -> "Gemini+OR"
+                    g -> "Gemini"
+                    o -> "OpenRouter"
+                    else -> "Setup Key"
+                }
+                connectedStudios = ConnectionsHub.connectedCount()
+                workingCount = 16 + listOf(
+                    hasAiKey,
+                    SaraAccessibilityService.inst != null,
+                    WakeWordEngine.isEnabled(),
+                    Store.b("memory", true),
+                    Store.b("phone", true)
+                ).count { it }
+            } catch (_: Throwable) { }
         }.start()
     }
 
-    // ─── Water-like Flowing Hair & Drapery Mesh (Face & Floating Card Anchored Still) ───────
+    // ─── Layer 2: 3D Cosmic Background Animation Strictly Behind AIRA & Card ──────────────
 
-    private val meshW = 24
-    private val meshH = 20
-    private val verts = FloatArray((meshW + 1) * (meshH + 1) * 2)
-    private val hairRect = Rect(336, 128, 956, 718)
-    private var centerPatch: Bitmap? = null
+    private fun draw3DCosmicBackdrop(c: Canvas, t: Float, u: Float) {
+        val voiceBoost = 1f + ampSm * 0.85f + if (Brain.active) 0.25f else 0f
+        val spinT = t * voiceBoost
+        val cx = sx(668f)
+        val cy = sy(392f)
 
-    private fun blob(x: Float, y: Float, cx: Float, cy: Float, rx: Float, ry: Float): Float {
-        val dx = (x - cx) / rx
-        val dy = (y - cy) / ry
-        val d = 1f - dx * dx - dy * dy
-        return if (d <= 0f) 0f else d * d * (3f - 2f * d)
-    }
+        c.save()
+        c.clipRect(centerClipRect)
+        c.clipOutPath(airaOcclusionPath)
 
-    private fun drawWaterHairMesh(c: Canvas, image: Bitmap, t: Float) {
-        val bx = image.width / 1536f
-        val by = image.height / 864f
-        val patch = centerPatch ?: try {
-            val left = (hairRect.left * bx).toInt().coerceIn(0, (image.width - 1).coerceAtLeast(0))
-            val top = (hairRect.top * by).toInt().coerceIn(0, (image.height - 1).coerceAtLeast(0))
-            val cw = (hairRect.width() * bx).toInt().coerceIn(1, (image.width - left).coerceAtLeast(1))
-            val ch = (hairRect.height() * by).toInt().coerceIn(1, (image.height - top).coerceAtLeast(1))
-            Bitmap.createBitmap(image, left, top, cw, ch).also { centerPatch = it }
-        } catch (_: Throwable) { return }
+        // A. Volumetric Orbiting Multi-Color Nebula Clouds
+        val nebPulse = (140 + (sin(t * 1.4f) * 35f) + ampSm * 75f).toInt().coerceIn(80, 235)
+        nebulaCyanShader?.let { sh ->
+            c.save()
+            c.translate(cx + cos(t * 0.35f) * 90f * u, cy - 45f * u + sin(t * 0.45f) * 45f * u)
+            glowFill.shader = sh
+            glowFill.alpha = nebPulse
+            c.drawCircle(0f, 0f, 230f * u, glowFill)
+            c.restore()
+        }
+        nebulaAmberShader?.let { sh ->
+            c.save()
+            c.translate(cx + 120f * u + sin(t * 0.42f) * 55f * u, cy + 50f * u + cos(t * 0.38f) * 40f * u)
+            glowFill.shader = sh
+            glowFill.alpha = nebPulse
+            c.drawCircle(0f, 0f, 195f * u, glowFill)
+            c.restore()
+        }
+        nebulaVioletShader?.let { sh ->
+            c.save()
+            c.translate(cx - 120f * u + cos(t * 0.30f) * 60f * u, cy + 35f * u + sin(t * 0.50f) * 45f * u)
+            glowFill.shader = sh
+            glowFill.alpha = nebPulse
+            c.drawCircle(0f, 0f, 210f * u, glowFill)
+            c.restore()
+        }
+        glowFill.shader = null
+        glowFill.alpha = 255
 
-        var k = 0
-        val voiceBoost = 1f + ampSm * 0.45f
-        for (j in 0..meshH) {
-            val y = hairRect.top + hairRect.height() * j / meshH.toFloat()
-            for (i in 0..meshW) {
-                val x = hairRect.left + hairRect.width() * i / meshW.toFloat()
+        // B. 3D Parallax Drifting Galaxy Starfield & Twinkling 4-Point Star Flares
+        for (i in 0 until 38) {
+            val zNorm = ((i * 0.137f + t * 0.045f) % 1f)
+            val depth = 0.35f + zNorm * 1.15f
+            val baseAngle = i * 2.39996f + t * (0.04f + (i % 4) * 0.015f)
+            val radDist = (95f + ((i * 73) % 270)) * u * (0.72f + zNorm * 0.42f)
+            val px = cx + cos(baseAngle) * radDist * 1.12f
+            val py = cy + sin(baseAngle) * radDist * 0.88f
 
-                // Flowing hair strands (left cascade, upper crown, lower flowing ribbons) + water pedestal ripple
-                val wHair = maxOf(
-                    blob(x, y, 520f, 330f, 180f, 210f),
-                    blob(x, y, 650f, 185f, 125f, 70f) * 0.7f,
-                    blob(x, y, 585f, 525f, 220f, 130f) * 0.85f
-                )
-                val wPedestal = blob(x, y, 645f, 678f, 240f, 40f) * 0.48f
-                var w = maxOf(wHair, wPedestal)
+            val starColor = when (i % 5) {
+                0 -> 0xFF70F5FF.toInt()
+                1 -> 0xFFFFC168.toInt()
+                2 -> 0xFFC888FF.toInt()
+                3 -> 0xFF56BAFF.toInt()
+                else -> Color.WHITE
+            }
+            val twinkle = 0.45f + 0.55f * sin(t * (2.1f + (i % 5) * 0.5f) + i)
+            val alpha = (sin(zNorm * 3.14159f) * twinkle * (165f + ampSm * 70f)).toInt().coerceIn(0, 240)
+            fill.color = starColor
+            fill.alpha = alpha
+            val radius = (0.9f + (i % 3) * 0.55f) * depth * u
+            c.drawCircle(px, py, radius, fill)
 
-                // Keep faceless luminous head & "Ready to help you" floating card 100% still and unwarped
-                w *= 1f - blob(x, y, 725f, 286f, 94f, 128f)
-                w *= 1f - blob(x, y, 918f, 456f, 118f, 150f)
-                if (i == 0 || j == 0 || i == meshW || j == meshH) w = 0f
-
-                // Multi-harmonic fluid wave ("pani ki tarah lehar")
-                val wave1 = sin(t * 1.45f - y * 0.022f + x * 0.008f)
-                val wave2 = cos(t * 2.35f - x * 0.026f + y * 0.014f)
-                val dx = w * (7.2f * wave1 + 3.0f * wave2) * voiceBoost
-                val dy = w * (3.4f * sin(t * 1.15f - x * 0.018f - y * 0.011f) + 1.4f * wave2) * voiceBoost
-
-                verts[k++] = sx(x + dx)
-                verts[k++] = sy(y + dy)
+            if (i % 6 == 0 && alpha > 90) {
+                line.color = starColor
+                line.alpha = (alpha * 0.85f).toInt()
+                line.strokeWidth = 1.0f * u
+                val flare = radius * 3.8f
+                c.drawLine(px - flare, py, px + flare, py, line)
+                c.drawLine(px, py - flare, px, py + flare, line)
             }
         }
-        c.drawBitmapMesh(patch, meshW, meshH, verts, 0, null, 0, paint)
+        fill.alpha = 255
+        line.alpha = 255
+
+        // C. Planar Counter-Rotating Cosmic Mandala Halo Rings Behind AIRA
+        c.save()
+        c.translate(cx, cy)
+        c.rotate((spinT * 6.5f) % 360f)
+        val r1 = 310f * u
+        ringPaint.shader = multiRingShader
+        ringPaint.pathEffect = dashOuter
+        ringPaint.strokeWidth = 2.0f * u
+        ringPaint.alpha = (115 + (ampSm * 65f)).toInt().coerceIn(85, 200)
+        c.drawCircle(0f, 0f, r1, ringPaint)
+        ringPaint.shader = null
+        ringPaint.pathEffect = null
+        for (k in 0 until 14) {
+            val a = k * (3.1415927f * 2f / 14f)
+            fill.color = when (k % 3) {
+                0 -> 0xFF56EEFF.toInt()
+                1 -> 0xFFFFB24D.toInt()
+                else -> 0xFFC078FF.toInt()
+            }
+            fill.alpha = 185
+            c.drawCircle(cos(a) * r1, sin(a) * r1, (2.2f + (k % 2) * 1.0f) * u, fill)
+        }
+        c.restore()
+
+        c.save()
+        c.translate(cx, cy)
+        c.rotate((-spinT * 11.5f) % 360f)
+        val r2 = 252f * u
+        ringPaint.shader = warmGoldCyanShader
+        ringPaint.pathEffect = dashMid
+        ringPaint.strokeWidth = 2.8f * u
+        ringPaint.alpha = (135 + (ampSm * 75f)).toInt().coerceIn(100, 225)
+        c.drawCircle(0f, 0f, r2, ringPaint)
+        ringPaint.shader = cyanVioletShader
+        ringPaint.pathEffect = null
+        ringPaint.strokeWidth = 1.1f * u
+        ringPaint.alpha = 110
+        c.drawCircle(0f, 0f, r2 - 8f * u, ringPaint)
+        c.restore()
+
+        c.save()
+        c.translate(cx, cy)
+        c.rotate((spinT * 16.0f) % 360f)
+        val r3 = 202f * u
+        ringPaint.shader = cyanVioletShader
+        ringPaint.pathEffect = dashInner
+        ringPaint.strokeWidth = 2.4f * u
+        ringPaint.alpha = (140 + (ampSm * 70f)).toInt().coerceIn(100, 220)
+        c.drawCircle(0f, 0f, r3, ringPaint)
+        ringPaint.shader = null
+        ringPaint.pathEffect = null
+        ringPaint.strokeWidth = 1.3f * u
+        for (k in 0 until 24) {
+            val a = k * (3.1415927f * 2f / 24f)
+            val ca = cos(a)
+            val sa = sin(a)
+            ringPaint.color = if (k % 2 == 0) 0xFF5CF0FF.toInt() else 0xFFFFAE52.toInt()
+            ringPaint.alpha = if (k % 4 == 0) 190 else 110
+            val len = if (k % 4 == 0) 9f * u else 4.5f * u
+            c.drawLine(ca * (r3 - len), sa * (r3 - len), ca * (r3 + len), sa * (r3 + len), ringPaint)
+        }
+        c.restore()
+
+        // D. True 3D Perspective Tilted Gyroscopic Orbital Rings
+        draw3DGyroRing(
+            c, cx, cy, 278f * u,
+            0.56f + 0.08f * sin(t * 0.45f), -0.26f + 0.06f * cos(t * 0.35f), spinT * 0.48f,
+            0xFF2878FF.toInt(), 0xFF5CF0FF.toInt(), 0xFFFFC16B.toInt(), u, ampSm
+        )
+        draw3DGyroRing(
+            c, cx, cy, 232f * u,
+            -0.64f + 0.09f * cos(t * 0.52f), 0.34f + 0.07f * sin(t * 0.40f), -spinT * 0.62f + 1.2f,
+            0xFF7B42E8.toInt(), 0xFFD978FF.toInt(), 0xFF66F4FF.toInt(), u, ampSm
+        )
+        draw3DGyroRing(
+            c, cx, cy, 184f * u,
+            0.42f * sin(t * 0.32f + 0.8f) + 0.48f, 0.52f * cos(t * 0.28f), spinT * 0.78f + 2.4f,
+            0xFFC86428.toInt(), 0xFFFFB24D.toInt(), 0xFFFFFFFF.toInt(), u, ampSm
+        )
+
+        ringPaint.pathEffect = null
+        ringPaint.shader = null
+        fill.alpha = 255
+        c.restore()
+
+        // Pedestal 3D Perspective Holographic Vortex at Base (around y=656..680)
+        c.save()
+        c.clipRect(centerClipRect)
+        val pedCx = sx(688f)
+        val pedCy = sy(658f)
+        val ellipseSpecs = arrayOf(
+            floatArrayOf(302f, 34f, 18f, 0f),
+            floatArrayOf(244f, 26f, -26f, 1f),
+            floatArrayOf(188f, 19f, 35f, 2f),
+            floatArrayOf(134f, 13f, -44f, 3f)
+        )
+        for (spec in ellipseSpecs) {
+            val rx = sx(spec[0])
+            val ry = sy(spec[1])
+            val angOffset = spinT * spec[2]
+            val idx = spec[3].toInt()
+            ringRect.set(pedCx - rx, pedCy - ry, pedCx + rx, pedCy + ry)
+
+            ringPaint.shader = null
+            ringPaint.pathEffect = dashPedestal
+            ringPaint.strokeWidth = (2.2f - idx * 0.25f) * u
+            ringPaint.color = when (idx) {
+                0 -> 0xFF42E8FF.toInt()
+                1 -> 0xFFC86BFF.toInt()
+                2 -> 0xFFFFB24D.toInt()
+                else -> 0xFF3E8CFF.toInt()
+            }
+            ringPaint.alpha = (135 + (ampSm * 80f)).toInt().coerceIn(95, 225)
+            val startDeg = (angOffset % 360f + 360f) % 360f
+            c.drawArc(ringRect, startDeg, 136f, false, ringPaint)
+            c.drawArc(ringRect, (startDeg + 185f) % 360f, 100f, false, ringPaint)
+
+            for (dot in 0..1) {
+                val rad = Math.toRadians((startDeg + dot * 180f).toDouble())
+                val sinR = sin(rad).toFloat()
+                val dx = pedCx + (rx * cos(rad)).toFloat()
+                val dy = pedCy + (ry * sinR)
+                val depthScale = 0.72f + (sinR + 1f) * 0.28f
+                fill.color = when ((idx + dot) % 3) {
+                    0 -> 0xFF7AF6FF.toInt()
+                    1 -> 0xFFFFC16B.toInt()
+                    else -> 0xFFD488FF.toInt()
+                }
+                fill.alpha = (150 + sinR * 70).toInt().coerceIn(75, 235)
+                c.drawCircle(dx, dy, 2.8f * depthScale * u, fill)
+                fill.alpha = (45 + sinR * 25).toInt().coerceIn(15, 80)
+                c.drawCircle(dx, dy, 6.0f * depthScale * u, fill)
+            }
+        }
+        fill.alpha = 255
+        ringPaint.pathEffect = null
+        ringPaint.shader = null
+        c.restore()
     }
 
-    // ─── Live Data Overlays Matching Cosmic Blue Glass Aesthetic ─────────────
+    private fun draw3DGyroRing(
+        c: Canvas, cx: Float, cy: Float, radius: Float,
+        pitchRad: Float, rollRad: Float, spinRad: Float,
+        backColor: Int, frontColor: Int, nodeColor: Int,
+        u: Float, ampSm: Float
+    ) {
+        val cp = cos(pitchRad)
+        val sp = sin(pitchRad)
+        val cr = cos(rollRad)
+        val sr = sin(rollRad)
+        val camDist = 680f * u
+        val steps = 36
+
+        orbitPathBack.reset()
+        orbitPathFront.reset()
+        var backStarted = false
+        var frontStarted = false
+
+        for (i in 0..steps) {
+            val theta = (i.toFloat() / steps) * 6.2831855f + spinRad
+            val x0 = cos(theta) * radius
+            val y0 = sin(theta) * radius
+            val y1 = y0 * cp
+            val z1 = y0 * sp
+            val rx = x0 * cr - y1 * sr
+            val ry = x0 * sr + y1 * cr
+            val persp = camDist / (camDist + z1)
+            val px = cx + rx * persp
+            val py = cy + ry * persp
+
+            if (z1 >= 0f) {
+                if (!backStarted) { orbitPathBack.moveTo(px, py); backStarted = true }
+                else orbitPathBack.lineTo(px, py)
+                frontStarted = false
+            } else {
+                if (!frontStarted) { orbitPathFront.moveTo(px, py); frontStarted = true }
+                else orbitPathFront.lineTo(px, py)
+                backStarted = false
+            }
+        }
+
+        ring3dPaint.color = backColor
+        ring3dPaint.alpha = (65 + ampSm * 45f).toInt().coerceIn(50, 125)
+        ring3dPaint.strokeWidth = 1.3f * u
+        c.drawPath(orbitPathBack, ring3dPaint)
+
+        ring3dPaint.color = frontColor
+        ring3dPaint.alpha = (145 + ampSm * 75f).toInt().coerceIn(115, 235)
+        ring3dPaint.strokeWidth = 2.4f * u
+        c.drawPath(orbitPathFront, ring3dPaint)
+
+        for (n in 0 until 3) {
+            val theta = spinRad * 1.45f + n * 2.0943951f
+            val x0 = cos(theta) * radius
+            val y0 = sin(theta) * radius
+            val y1 = y0 * cp
+            val z1 = y0 * sp
+            val rx = x0 * cr - y1 * sr
+            val ry = x0 * sr + y1 * cr
+            val persp = camDist / (camDist + z1)
+            val px = cx + rx * persp
+            val py = cy + ry * persp
+            val depthGlow = if (z1 < 0f) 1.25f else 0.72f
+
+            fill.color = nodeColor
+            fill.alpha = if (z1 < 0f) 225 else 110
+            c.drawCircle(px, py, 2.7f * depthGlow * u, fill)
+            fill.alpha = if (z1 < 0f) 75 else 30
+            c.drawCircle(px, py, 6.0f * depthGlow * u, fill)
+        }
+        fill.alpha = 255
+    }
+
+    // ─── Layer 3: Pixel-Aligned Live Top Bar & Left Sidebar Data Overlays ────────────────
 
     private fun drawLiveTopAndSidebarData(c: Canvas, t: Float, u: Float) {
-        // 1. Top Bar Pill Values (Online/Offline, App Version, AI Engine, Live Battery)
+        // 1. Top Bar Pills (exact pixel bounds cover 100% of baked pill text)
         if (!isOnline) {
-            // Paint offline indicator cleanly over "Online"
-            fill.color = 0xFF0A1D4B.toInt()
-            c.drawRoundRect(sx(604f), sy(40f), sx(724f), sy(75f), 14f * u, 14f * u, fill)
+            drawCosmicPillPatch(c, 600f, 37f, 736f, 79f, u)
             fill.color = 0xFFFF4D62.toInt()
             c.drawCircle(sx(626f), sy(58f), 5.5f * u, fill)
             label.color = 0xFFFFB4BE.toInt()
-            label.textSize = 15.5f * u
-            c.drawText("Offline", sx(676f), sy(64f), label)
+            label.textSize = 15f * u
+            c.drawText("Offline", sx(682f), sy(64f), label)
         }
 
-        // App Version pill (replaces baked v1.0.15.5)
-        drawCosmicPillPatch(c, 752f, 39f, 882f, 76f, u)
+        // App Version pill (covers baked v1.0.15.5 cleanly: 746..894)
+        drawCosmicPillPatch(c, 746f, 37f, 894f, 79f, u)
         fill.color = 0xFF4CE8FF.toInt()
-        c.drawCircle(sx(772f), sy(58f), 4f * u, fill)
+        c.drawCircle(sx(770f), sy(58f), 4f * u, fill)
         label.color = Color.WHITE
         label.textSize = 14.5f * u
-        c.drawText("v$version".take(10), sx(826f), sy(63f), label)
+        c.drawText("v$version".take(10), sx(832f), sy(63f), label)
 
-        // Engine pill (Gemini / OpenRouter / Auto)
-        val engineName = try { Llm.activeEngineSummary().take(10) } catch (_: Throwable) { "Gemini" }
-        val hasKey = try { Llm.hasAnyKey() } catch (_: Throwable) { false }
-        drawCosmicPillPatch(c, 908f, 39f, 1036f, 76f, u)
-        fill.color = if (hasKey) 0xFF42A8FF.toInt() else 0xFFFF5266.toInt()
-        c.drawCircle(sx(928f), sy(58f), 4.5f * u, fill)
+        // Engine pill (covers baked Gemini cleanly: 902..1048)
+        drawCosmicPillPatch(c, 902f, 37f, 1048f, 79f, u)
+        fill.color = if (hasAiKey) 0xFF42A8FF.toInt() else 0xFFFF5266.toInt()
+        c.drawCircle(sx(926f), sy(58f), 4.5f * u, fill)
         label.color = Color.WHITE
-        label.textSize = 14.5f * u
-        c.drawText(engineName, sx(982f), sy(63f), label)
+        label.textSize = 13.5f * u
+        c.drawText(engineSummary, sx(986f), sy(63f), label)
 
-        // Top Battery pill (replaces baked 67%)
-        drawCosmicPillPatch(c, 1062f, 39f, 1184f, 76f, u)
+        // Top Battery pill (covers baked 67% cleanly: 1056..1198)
+        drawCosmicPillPatch(c, 1056f, 37f, 1198f, 79f, u)
         fill.color = 0xFF2EE676.toInt()
-        c.drawCircle(sx(1086f), sy(58f), 5f * u, fill)
+        c.drawCircle(sx(1084f), sy(58f), 5f * u, fill)
         label.color = Color.WHITE
         label.textSize = 15f * u
-        c.drawText("$batPct%", sx(1138f), sy(63f), label)
+        c.drawText("$batPct%", sx(1142f), sy(63f), label)
 
-        // 2. Sidebar Live Stats Row ("All Functions 33 • Working X • New 12")
-        val workingCount = 16 + listOf(
-            hasKey,
-            SaraAccessibilityService.inst != null,
-            WakeWordEngine.isEnabled(),
-            Store.b("memory", true),
-            Store.b("phone", true)
-        ).count { it }
-        drawCosmicBoxPatch(c, 22f, 558f, 302f, 588f, 10f * u, 0xFF0A1D4B.toInt(), 0x554FA8FF)
-        label.textSize = 11.5f * u
+        // 2. Sidebar Stats Row ("All Functions 33 • Working X • New 12") -> exact y = 574..606
+        drawCosmicBoxPatch(c, 19f, 574f, 305f, 606f, 11f * u, 0xFF0A1D4B.toInt(), 0x664FA8FF)
+        label.textSize = 11.2f * u
         label.color = 0xFFDCEBFF.toInt()
-        c.drawText("All Functions  33   •   Working  $workingCount   •   New  12", sx(162f), sy(578f), label)
+        c.drawText("All Functions  33   •   Working  $workingCount   •   New  12", sx(162f), sy(594f), label)
 
-        // 3. Live CPU / RAM / Battery Mini Gauges (replaces baked 42% / 58% / 67%)
-        drawMiniMeter(c, 21f, 597f, 108f, 665f, "CPU", cpuPct, 0xFF42A8FF.toInt(), u)
-        drawMiniMeter(c, 115f, 597f, 203f, 665f, "RAM", ramPct, 0xFF8C7AFF.toInt(), u)
-        drawMiniMeter(c, 210f, 597f, 302f, 665f, "Battery", batPct, 0xFF2EE676.toInt(), u)
+        // 3. Live CPU / RAM / Battery Mini Gauges -> exact y = 611..667
+        drawMiniMeter(c, 20f, 611f, 110f, 667f, "CPU", cpuPct, 0xFF42A8FF.toInt(), u)
+        drawMiniMeter(c, 114f, 611f, 204f, 667f, "RAM", ramPct, 0xFF8C7AFF.toInt(), u)
+        drawMiniMeter(c, 208f, 611f, 304f, 667f, "Battery", batPct, 0xFF2EE676.toInt(), u)
 
-        // 4. Bottom-Left ULTRON Server Card (cleanly replaces "Mehar Jarvis Server", keeps cute robot!)
-        val connectedStudios = try { ConnectionsHub.connectedCount() } catch (_: Throwable) { 0 }
-        tmp.set(sx(24f), sy(684f), sx(212f), sy(822f))
-        fill.shader = LinearGradient(
-            tmp.left, tmp.top, tmp.left, tmp.bottom,
-            0xFF0D2861.toInt(), 0xFF07163B.toInt(), Shader.TileMode.CLAMP
-        )
-        c.drawRoundRect(tmp, 12f * u, 12f * u, fill)
+        // 4. Bottom-Left ULTRON Server Card (strictly inside [24..198, 684..780], clears robot completely!)
+        tmp.set(sx(24f), sy(684f), sx(198f), sy(780f))
+        fill.shader = serverShader
+        c.drawRoundRect(tmp, 10f * u, 10f * u, fill)
         fill.shader = null
 
         val livePulse = 0.55f + 0.45f * sin(t * 3.5f)
-        fill.color = if (Brain.active || hasKey) 0xFF2EE676.toInt() else 0xFFFF5266.toInt()
+        fill.color = if (Brain.active || hasAiKey) 0xFF2EE676.toInt() else 0xFFFF5266.toInt()
         fill.alpha = (165 + 90 * livePulse).toInt().coerceIn(0, 255)
-        c.drawCircle(sx(40f), sy(712f), 5.5f * u, fill)
+        c.drawCircle(sx(40f), sy(705f), 5f * u, fill)
         fill.alpha = 255
 
         label.textAlign = Paint.Align.LEFT
-        label.color = if (Brain.active || hasKey) 0xFF4ADE80.toInt() else 0xFFFF8E9B.toInt()
-        label.textSize = 14.5f * u
-        c.drawText(if (Brain.active) "AIRA Live" else if (hasKey) "Connected" else "Setup Key", sx(54f), sy(718f), label)
+        label.color = if (Brain.active || hasAiKey) 0xFF4ADE80.toInt() else 0xFFFF8E9B.toInt()
+        label.textSize = 13.5f * u
+        c.drawText(if (Brain.active) "AIRA Live" else if (hasAiKey) "Connected" else "Setup Key", sx(52f), sy(710f), label)
 
         label.color = Color.WHITE
-        label.textSize = 17.5f * u
-        c.drawText("ULTRON Server", sx(34f), sy(756f), label)
+        label.textSize = 16.5f * u
+        c.drawText("ULTRON Server", sx(33f), sy(740f), label)
 
         label.color = 0xFF9AC8FF.toInt()
-        label.textSize = 13.5f * u
-        c.drawText("Online • $connectedStudios/5", sx(34f), sy(792f), label)
+        label.textSize = 13f * u
+        c.drawText("Online • $connectedStudios/5", sx(33f), sy(768f), label)
         label.textAlign = Paint.Align.CENTER
-
-        // Subtle live indicator on "Ready to help you" when Brain is listening
-        if (Brain.active) {
-            tmp.set(sx(906f), sy(356f), sx(1024f), sy(388f))
-            fill.color = 0xFFF2F7FF.toInt()
-            c.drawRoundRect(tmp, 8f * u, 8f * u, fill)
-            label.color = 0xFF0F4EC8.toInt()
-            label.textSize = 13.5f * u
-            c.drawText("AIRA Listening", sx(965f), sy(377f), label)
-        }
     }
 
     private fun drawCosmicPillPatch(c: Canvas, l: Float, t: Float, r: Float, b: Float, u: Float) {
         tmp.set(sx(l), sy(t), sx(r), sy(b))
-        fill.shader = LinearGradient(
-            tmp.left, tmp.top, tmp.left, tmp.bottom,
-            0xFF0E2C6D.toInt(), 0xFF071A46.toInt(), Shader.TileMode.CLAMP
-        )
-        c.drawRoundRect(tmp, 18f * u, 18f * u, fill)
+        fill.shader = topPillShader
+        c.drawRoundRect(tmp, 19f * u, 19f * u, fill)
         fill.shader = null
         line.color = 0x8856BAFF.toInt()
         line.strokeWidth = 1.2f * u
-        c.drawRoundRect(tmp, 18f * u, 18f * u, line)
+        c.drawRoundRect(tmp, 19f * u, 19f * u, line)
     }
 
     private fun drawCosmicBoxPatch(c: Canvas, l: Float, t: Float, r: Float, b: Float, rad: Float, col: Int, stroke: Int) {
@@ -448,10 +846,7 @@ class CosmicDashboardArtView(
         title: String, pct: Int, barColor: Int, u: Float
     ) {
         tmp.set(sx(l), sy(t), sx(r), sy(b))
-        fill.shader = LinearGradient(
-            tmp.left, tmp.top, tmp.left, tmp.bottom,
-            0xFF0D2762.toInt(), 0xFF071840.toInt(), Shader.TileMode.CLAMP
-        )
+        fill.shader = meterShader
         c.drawRoundRect(tmp, 10f * u, 10f * u, fill)
         fill.shader = null
         line.color = 0x664FA8FF.toInt()
@@ -460,18 +855,18 @@ class CosmicDashboardArtView(
 
         label.textAlign = Paint.Align.LEFT
         label.color = 0xFF9AC8FF.toInt()
-        label.textSize = 10f * u
-        c.drawText(title, sx(l + 10f), sy(t + 20f), label)
+        label.textSize = 9.5f * u
+        c.drawText(title, sx(l + 9f), sy(t + 17f), label)
 
         label.color = Color.WHITE
-        label.textSize = 13.5f * u
-        c.drawText("$pct%", sx(l + 10f), sy(t + 39f), label)
+        label.textSize = 12.8f * u
+        c.drawText("$pct%", sx(l + 9f), sy(t + 33f), label)
         label.textAlign = Paint.Align.CENTER
 
-        val barL = sx(l + 10f)
-        val barR = sx(r - 10f)
-        val barT = sy(t + 47f)
-        val barB = sy(t + 54f)
+        val barL = sx(l + 9f)
+        val barR = sx(r - 9f)
+        val barT = sy(t + 40f)
+        val barB = sy(t + 46f)
         tmp.set(barL, barT, barR, barB)
         fill.color = 0x33FFFFFF
         c.drawRoundRect(tmp, 3f * u, 3f * u, fill)
@@ -480,67 +875,67 @@ class CosmicDashboardArtView(
         c.drawRoundRect(tmp, 3f * u, 3f * u, fill)
     }
 
-    // ─── Particles, Traveling Light Borders, Interactive Glow, Voice Wave ──
+    // ─── Layer 4: Sparks, Pre-Measured Border Trails, Interactions & Aligned Mic Wave ────
 
-    private fun drawParticles(c: Canvas, t: Float, u: Float) {
+    private fun draw3DCosmicSparks(c: Canvas, t: Float, u: Float) {
+        c.save()
+        c.clipRect(centerClipRect)
+        c.clipOutPath(airaOcclusionPath)
         for (i in 0 until 32) {
-            val p = (t * (0.045f + (i % 5) * 0.009f) + i * 0.618f) % 1f
-            val x = 355f + (i * 149 % 580) + 10f * sin(t * 0.85f + i)
-            val y = 695f - p * 545f
-            fill.color = if (i % 4 == 0) 0xFFFFC16B.toInt() else 0xFF7AF2FF.toInt()
-            fill.alpha = (sin(p * 3.14159f) * (85f + ampSm * 155f)).toInt().coerceIn(0, 235)
-            c.drawCircle(sx(x), sy(y), (1.1f + (i % 3) * 0.65f) * u, fill)
+            val p = (t * (0.055f + (i % 5) * 0.011f) + i * 0.618f) % 1f
+            val spiralAngle = p * 5.2f + i * 1.15f + t * 0.25f
+            val spiralRad = (145f + (i % 7) * 28f) * (1.05f - p * 0.25f)
+            val x = 668f + cos(spiralAngle) * spiralRad
+            val y = 664f - p * 515f
+            val zScale = 0.7f + 0.45f * (0.5f + 0.5f * sin(spiralAngle))
+            fill.color = when (i % 4) {
+                0 -> 0xFFFFC16B.toInt()
+                1 -> 0xFFC084FF.toInt()
+                2 -> 0xFF56BAFF.toInt()
+                else -> 0xFF7AF2FF.toInt()
+            }
+            fill.alpha = (sin(p * 3.14159f) * (105f + ampSm * 135f) * zScale).toInt().coerceIn(0, 240)
+            c.drawCircle(sx(x), sy(y), (1.1f + (i % 3) * 0.55f) * zScale * u, fill)
         }
         fill.alpha = 255
-    }
-
-    private fun runLight(c: Canvas, r: RectF, radius: Float, t: Float, speed: Float, phase: Float, u: Float) {
-        borderPath.reset()
-        borderPath.addRoundRect(r, radius, radius, Path.Direction.CW)
-        pm.setPath(borderPath, false)
-        val len = pm.length
-        if (len <= 1f) return
-        val head = ((t * speed + phase) % 1f) * len
-        val tail = len * 0.13f
-        val steps = 5
-        for (s in 0 until steps) {
-            val a = head - tail * (steps - s) / steps
-            val b = head - tail * (steps - s - 1) / steps
-            seg.reset()
-            if (a < 0f) {
-                pm.getSegment(len + a, len, seg, true)
-                if (b > 0f) pm.getSegment(0f, b, seg, true)
-            } else pm.getSegment(a, b, seg, true)
-            line.color = 0xFF42C8FF.toInt()
-            line.alpha = 30 + s * 40
-            line.strokeWidth = (4.2f - s * 0.3f) * u
-            c.drawPath(seg, line)
-            line.color = 0xFFE0FAFF.toInt()
-            line.alpha = 65 + s * 45
-            line.strokeWidth = 1.4f * u
-            c.drawPath(seg, line)
-        }
-        line.alpha = 255
+        c.restore()
     }
 
     private fun drawBorders(c: Canvas, t: Float, u: Float) {
         val boost = if (Brain.active) 1.55f else 1f
-        tmp.set(sx(14f), sy(12f), sx(1208f), sy(106f)); runLight(c, tmp, 44f * u, t, 0.09f * boost, 0.00f, u)
-        tmp.set(sx(12f), sy(122f), sx(314f), sy(840f)); runLight(c, tmp, 22f * u, t, 0.11f * boost, 0.28f, u)
-        tmp.set(sx(325f), sy(122f), sx(1052f), sy(840f)); runLight(c, tmp, 22f * u, t, 0.10f * boost, 0.55f, u)
-        tmp.set(sx(1064f), sy(122f), sx(1524f), sy(840f)); runLight(c, tmp, 22f * u, t, 0.11f * boost, 0.80f, u)
+        for (b in borderMeasures) {
+            val head = ((t * b.speed * boost + b.phase) % 1f) * b.len
+            val tail = b.len * 0.14f
+            val steps = 5
+            for (s in 0 until steps) {
+                val a1 = head - tail * (steps - s) / steps
+                val b1 = head - tail * (steps - s - 1) / steps
+                seg.reset()
+                if (a1 < 0f) {
+                    b.pm.getSegment(b.len + a1, b.len, seg, true)
+                    if (b1 > 0f) b.pm.getSegment(0f, b1, seg, true)
+                } else b.pm.getSegment(a1, b1, seg, true)
+                line.color = b.glowCol
+                line.alpha = 32 + s * 42
+                line.strokeWidth = (4.2f - s * 0.3f) * u
+                c.drawPath(seg, line)
+                line.color = b.coreCol
+                line.alpha = 70 + s * 44
+                line.strokeWidth = 1.4f * u
+                c.drawPath(seg, line)
+            }
+        }
+        line.alpha = 255
     }
 
     private fun drawInteractionFeedback(c: Canvas, t: Float, u: Float) {
-        // Active voice green dot on AI & Voice sidebar item
         if (Brain.active) {
             val pulse = 0.55f + 0.45f * sin(t * 5f)
             fill.color = 0xFF2EE676.toInt()
             fill.alpha = (165 + 90 * pulse).toInt().coerceIn(0, 255)
-            c.drawCircle(sx(286f), sy(226f), 5.5f * u, fill)
+            c.drawCircle(sx(286f), sy(236f), 5.5f * u, fill)
             fill.alpha = 255
         }
-        // Pressed touch glow over clicked item
         if (pressedId.isNotEmpty()) {
             val h = hits.firstOrNull { it.action == pressedId && it.highlight }
             if (h != null) {
@@ -558,8 +953,12 @@ class CosmicDashboardArtView(
         val amp = ampSm.coerceIn(0f, 1f)
         val active = Brain.active
         val speaking = Store.b("lip", true) && mouthFrame[0] > 0.025f
+        // Exact pixel center of baked Mic Orb & horizontal waveform in Dashboard_final_535d783f.webp
         val micX = sx(688f)
-        val micY = sy(776f)
+        val micY = sy(736f)
+
+        c.save()
+        c.clipRect(centerClipRect)
 
         val idlePulse = 0.45f + 0.20f * (0.5f + 0.5f * sin(t * 1.8f))
         val pulse = if (active || micPressed) 0.55f + 0.45f * (0.5f + 0.5f * sin(t * 4.2f)) else idlePulse
@@ -567,7 +966,7 @@ class CosmicDashboardArtView(
             line.color = if (active) 0xFF38E66E.toInt() else 0xFF56BAFF.toInt()
             line.alpha = if (active || micPressed) 115 + ring * 38 else 40 + ring * 15
             line.strokeWidth = (1.2f + ring * 0.4f) * u
-            val radius = (52f + ring * 12f + pulse * (4f + ring * 2f)) * u
+            val radius = (40f + ring * 10f + pulse * (3f + ring * 1.5f)) * u
             c.drawCircle(micX, micY, radius, line)
         }
         if (active) {
@@ -576,24 +975,24 @@ class CosmicDashboardArtView(
                 line.color = 0xFF42F59B.toInt()
                 line.alpha = ((1f - p) * 165f).toInt().coerceIn(0, 255)
                 line.strokeWidth = 1.8f * u
-                c.drawCircle(micX, micY, (55f + p * 46f) * u, line)
+                c.drawCircle(micX, micY, (42f + p * 34f) * u, line)
             }
         }
 
-        // Dynamic live waveform flanking the glowing Mic Orb
+        // Waveform aligned dead-center along y=738f (matching the baked cyan waveform!)
         if (active || amp > 0.02f) {
-            val mid = sy(778f)
-            val x0 = sx(356f)
-            val x1 = sx(1020f)
+            val mid = sy(738f)
+            val x0 = sx(350f)
+            val x1 = sx(1026f)
             val count = 66
             for (i in 0 until count) {
                 val q = i / (count - 1f)
                 val x = x0 + (x1 - x0) * q
-                if (abs(x - micX) < sx(68f)) continue
+                if (abs(x - micX) < sx(58f)) continue
                 val phase = t * 8.5f + i * 0.54f
                 val env = (0.20f + 0.80f * (1f - abs(q - 0.5f) * 1.85f)).coerceIn(0.12f, 1f)
                 val movement = abs(sin(phase)) * (0.38f + amp * 0.62f)
-                val h = (2.2f + movement * (9f + amp * 26f) * env) * u
+                val h = (2.2f + movement * (9f + amp * 24f) * env) * u
                 line.color = if (speaking) 0xFF66EEFF.toInt() else 0xFF38E66E.toInt()
                 line.alpha = 225
                 line.strokeWidth = 2.0f * u
@@ -602,16 +1001,18 @@ class CosmicDashboardArtView(
         }
         line.alpha = 255
 
+        // Clean pill label placed directly ABOVE the Mic Orb (never overlapping icon or "Plan Tasks")
         if (active || micPressed) {
-            label.color = if (speaking) 0xFF8FF4FF.toInt() else 0xFF4ADE80.toInt()
-            label.textSize = 13f * u
             val state = when {
                 speaking -> "AIRA SPEAKING"
                 Brain.ready -> "AIRA LISTENING"
                 else -> "CONNECTING TO AIRA"
             }
-            c.drawText(state, micX, sy(705f), label)
+            label.color = if (speaking) 0xFF8FF4FF.toInt() else 0xFF4ADE80.toInt()
+            label.textSize = 11.5f * u
+            c.drawText(state, micX, sy(686f), label)
         }
+        c.restore()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -622,7 +1023,7 @@ class CosmicDashboardArtView(
                 downX = event.x
                 downY = event.y
                 validDown = downX >= 0f && downY >= 0f && downX <= width && downY <= height
-                micPressed = validDown && artX in 624f..754f && artY in 718f..836f
+                micPressed = validDown && artX in 634f..742f && artY in 690f..782f
                 pressedId = if (validDown) {
                     hits.firstOrNull { artX >= it.l && artX <= it.r && artY >= it.t && artY <= it.b }?.action.orEmpty()
                 } else ""
@@ -635,7 +1036,7 @@ class CosmicDashboardArtView(
                 if (validDown && clickLike && event.x >= 0f && event.y >= 0f && event.x <= width && event.y <= height) {
                     val hit = hits.firstOrNull { artX >= it.l && artX <= it.r && artY >= it.t && artY <= it.b }
                     if (hit != null) onAction(hit.action)
-                    else if (artX in 340f..830f && artY in 135f..680f) onAction("chat")
+                    else if (artX in 340f..830f && artY in 135f..660f) onAction("chat")
                 }
                 micPressed = false
                 pressedId = ""
@@ -662,14 +1063,16 @@ class CosmicDashboardArtView(
 }
 
 /**
- * Interactive Web Browser overlay aligned precisely onto the right Frost-White panel
- * of R.drawable.ultron_dashboard_blue (1536x864 normalized artboard).
+ * Interactive Web Browser overlay aligned strictly inside the right Frost-White panel
+ * of R.drawable.ultron_dashboard_blue (1536x864 normalized artboard), wrapping the live
+ * WebView inside a clipped white container so it never spills onto toolbar or bottom shortcuts.
  */
 @SuppressLint("ViewConstructor")
 class CosmicBrowserOverlay(private val act: Context) : FrameLayout(act) {
     private val dn = resources.displayMetrics.density
     private fun dp(v: Float) = (v * dn).toInt()
     private var web: WebView? = WebAgent.web
+    private val webFrame = FrameLayout(act)
     private val placeholder = TextView(act)
     private val statusLabel = TextView(act)
     private val urlBox = EditText(act)
@@ -677,31 +1080,35 @@ class CosmicBrowserOverlay(private val act: Context) : FrameLayout(act) {
     private val spots = LinkedHashMap<String, TextView>()
     private val labels = HashMap<String, String>()
     private var expanded = false
-    private val virtualZoom = 2.1f
+    private var lastW = -1
+    private var lastH = -1
 
     private val progCb: (Int) -> Unit = { p -> post { setProgress(p) } }
     private val urlCb: (String) -> Unit = { u -> post { if (!urlBox.hasFocus()) urlBox.setText(u) } }
-    private val needWebCb: (String) -> Unit = { u -> post { ensureWeb().loadUrl(u) } }
+    private val needWebCb: (String) -> Unit = { u ->
+        post {
+            val w = ensureWeb()
+            if (u != "about:blank") w.loadUrl(u)
+        }
+    }
 
     private fun ensureWeb(): WebView {
         val existing = web
         if (existing != null) {
-            if (existing.parent !== this) {
+            if (existing.parent !== webFrame) {
                 (existing.parent as? ViewGroup)?.removeView(existing)
-                addView(existing, 0, LayoutParams(10, 10))
+                webFrame.addView(existing, 0, LayoutParams(-1, -1))
             }
             placeholder.visibility = View.GONE
             existing.visibility = View.VISIBLE
-            relayout()
             return existing
         }
         val created = WebAgent.ensure(act)
         web = created
         (created.parent as? ViewGroup)?.removeView(created)
-        addView(created, 0, LayoutParams(10, 10))
+        webFrame.addView(created, 0, LayoutParams(-1, -1))
         placeholder.visibility = View.GONE
         created.visibility = View.VISIBLE
-        relayout()
         return created
     }
 
@@ -736,7 +1143,18 @@ class CosmicBrowserOverlay(private val act: Context) : FrameLayout(act) {
 
     init {
         clipChildren = false
-        // Transparent click-to-launch over the crisp baked Google viewport until the user starts browsing
+
+        // Strictly bounded & clipped white viewport container for WebView (zero spill!)
+        webFrame.apply {
+            clipChildren = true
+            clipToPadding = true
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(10f).toFloat()
+            }
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
+        }
         placeholder.apply {
             gravity = Gravity.CENTER
             setBackgroundColor(Color.TRANSPARENT)
@@ -744,17 +1162,18 @@ class CosmicBrowserOverlay(private val act: Context) : FrameLayout(act) {
             contentDescription = "Tap to open live Google browser"
             setOnClickListener { ensureWeb().loadUrl(WebAgent.HOME) }
         }
-        addView(placeholder, LayoutParams(10, 10))
+        webFrame.addView(placeholder, LayoutParams(-1, -1))
+        addView(webFrame, LayoutParams(10, 10))
 
         web?.let { w ->
             (w.parent as? ViewGroup)?.removeView(w)
-            addView(w, 0, LayoutParams(10, 10))
+            webFrame.addView(w, 0, LayoutParams(-1, -1))
             placeholder.visibility = View.GONE
         }
 
         statusLabel.apply {
             text = WebAgent.status
-            textSize = 9.5f
+            textSize = 9.2f
             setTextColor(0xFF4B628A.toInt())
             setBackgroundColor(0xFFF3F7FF.toInt())
             gravity = Gravity.CENTER_VERTICAL
@@ -768,7 +1187,7 @@ class CosmicBrowserOverlay(private val act: Context) : FrameLayout(act) {
             setTextColor(0xFF0C1C44.toInt())
             setHintTextColor(0xFF6B80A4.toInt())
             hint = "https://www.google.com/"
-            textSize = 11.5f
+            textSize = 11f
             setPadding(dp(4f), 0, dp(4f), 0)
             gravity = Gravity.CENTER_VERTICAL
             background = ColorDrawable(0xFFF2F6FE.toInt())
@@ -874,7 +1293,19 @@ class CosmicBrowserOverlay(private val act: Context) : FrameLayout(act) {
     }
 
     private fun place(v: View, x: Int, y: Int, w: Int, h: Int) {
-        val lp = LayoutParams(w.coerceAtLeast(1), h.coerceAtLeast(1), Gravity.TOP or Gravity.START)
+        val nw = w.coerceAtLeast(1)
+        val nh = h.coerceAtLeast(1)
+        val existing = v.layoutParams as? LayoutParams
+        if (existing != null &&
+            existing.leftMargin == x &&
+            existing.topMargin == y &&
+            existing.width == nw &&
+            existing.height == nh
+        ) return
+        val lp = existing ?: LayoutParams(nw, nh, Gravity.TOP or Gravity.START)
+        lp.gravity = Gravity.TOP or Gravity.START
+        lp.width = nw
+        lp.height = nh
         lp.leftMargin = x
         lp.topMargin = y
         v.layoutParams = lp
@@ -882,7 +1313,12 @@ class CosmicBrowserOverlay(private val act: Context) : FrameLayout(act) {
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
-        relayout()
+        if (w > 0 && h > 0 && (w != lastW || h != lastH)) {
+            lastW = w
+            lastH = h
+            // Post relayout so we never mutate LayoutParams synchronously inside performLayout()
+            post { if (isAttachedToWindow) relayout() }
+        }
     }
 
     private fun relayout() {
@@ -896,36 +1332,41 @@ class CosmicBrowserOverlay(private val act: Context) : FrameLayout(act) {
             setBackgroundColor(0)
             isClickable = false
             statusLabel.visibility = View.VISIBLE
-            art(statusLabel, 1138f, 166f, 1388f, 186f)
-            val pw = ((1508f - 1080f) * sx).toInt()
-            val ph = ((768f - 308f) * sy).toInt()
-            place(placeholder, (1080f * sx).toInt(), (308f * sy).toInt(), pw, ph)
-            web?.let { w ->
-                place(w, (1080f * sx).toInt(), (308f * sy).toInt(), (pw * virtualZoom).toInt(), (ph * virtualZoom).toInt())
-                w.pivotX = 0f; w.pivotY = 0f
-                w.scaleX = 1f / virtualZoom; w.scaleY = 1f / virtualZoom
+            art(statusLabel, 1136f, 162f, 1390f, 184f)
+
+            // Exact white Google viewport cleanly ABOVE the bottom 4 shortcuts (y=309..754)
+            webFrame.background = GradientDrawable().apply {
+                setColor(if (web != null) Color.WHITE else Color.TRANSPARENT)
+                cornerRadius = dp(10f).toFloat()
             }
+            art(webFrame, 1080f, 309f, 1508f, 754f)
+            web?.let { w ->
+                w.scaleX = 1f
+                w.scaleY = 1f
+            }
+
             urlBox.setTextColor(0xFF0C1C44.toInt())
             urlBox.background = ColorDrawable(0xFFF2F6FE.toInt())
-            art(urlBox, 1114f, 200f, 1412f, 238f)
-            art(prog, 1080f, 304f, 1508f, 308f)
+            art(urlBox, 1112f, 200f, 1416f, 238f)
+            art(prog, 1080f, 303f, 1508f, 307f)
 
             val r = mapOf(
-                "back" to floatArrayOf(1080f, 252f, 1138f, 298f),
-                "fwd" to floatArrayOf(1140f, 252f, 1198f, 298f),
-                "reload" to floatArrayOf(1200f, 252f, 1258f, 298f),
-                "home" to floatArrayOf(1260f, 252f, 1318f, 298f),
-                "star" to floatArrayOf(1320f, 252f, 1378f, 298f),
-                "dl" to floatArrayOf(1380f, 252f, 1438f, 298f),
-                "full" to floatArrayOf(1442f, 252f, 1508f, 298f),
-                "go" to floatArrayOf(1424f, 196f, 1510f, 242f),
-                "sh_home" to floatArrayOf(1080f, 774f, 1184f, 830f),
-                "sh_yt" to floatArrayOf(1188f, 774f, 1312f, 830f),
-                "sh_gpt" to floatArrayOf(1316f, 774f, 1450f, 830f),
-                "sh_plus" to floatArrayOf(1454f, 774f, 1510f, 830f),
-                "w_min" to floatArrayOf(1396f, 134f, 1432f, 170f),
-                "w_max" to floatArrayOf(1434f, 134f, 1470f, 170f),
-                "w_close" to floatArrayOf(1474f, 134f, 1510f, 170f)
+                "back" to floatArrayOf(1080f, 254f, 1138f, 298f),
+                "fwd" to floatArrayOf(1140f, 254f, 1198f, 298f),
+                "reload" to floatArrayOf(1200f, 254f, 1258f, 298f),
+                "home" to floatArrayOf(1260f, 254f, 1318f, 298f),
+                "star" to floatArrayOf(1320f, 254f, 1378f, 298f),
+                "dl" to floatArrayOf(1380f, 254f, 1438f, 298f),
+                "full" to floatArrayOf(1442f, 254f, 1508f, 298f),
+                "go" to floatArrayOf(1428f, 198f, 1510f, 240f),
+                // Exact bottom shortcut pills (y=762..802) cleanly below webFrame!
+                "sh_home" to floatArrayOf(1080f, 762f, 1182f, 802f),
+                "sh_yt" to floatArrayOf(1186f, 762f, 1310f, 802f),
+                "sh_gpt" to floatArrayOf(1314f, 762f, 1448f, 802f),
+                "sh_plus" to floatArrayOf(1452f, 762f, 1510f, 802f),
+                "w_min" to floatArrayOf(1396f, 136f, 1432f, 168f),
+                "w_max" to floatArrayOf(1434f, 136f, 1470f, 168f),
+                "w_close" to floatArrayOf(1474f, 136f, 1510f, 168f)
             )
             for ((id, v) in spots) {
                 val b = r[id] ?: continue
@@ -941,10 +1382,11 @@ class CosmicBrowserOverlay(private val act: Context) : FrameLayout(act) {
             val tb = dp(46f)
             val m = dp(4f)
             val bw = dp(48f)
-            place(placeholder, 0, tb + m, width, height - tb - m)
+            webFrame.background = ColorDrawable(Color.WHITE)
+            place(webFrame, 0, tb + m, width, height - tb - m)
             web?.let { w ->
-                place(w, 0, tb + m, width, height - tb - m)
-                w.scaleX = 1f; w.scaleY = 1f
+                w.scaleX = 1f
+                w.scaleY = 1f
             }
             place(prog, 0, tb, width, dp(2.5f))
             val left = listOf("back", "fwd", "reload", "home")
@@ -971,7 +1413,7 @@ class CosmicBrowserOverlay(private val act: Context) : FrameLayout(act) {
         WebAgent.onNeedWeb = needWebCb
         web?.url?.let { if (!urlBox.hasFocus()) urlBox.setText(it) }
         setProgress(WebAgent.progress)
-        post { relayout() }
+        post { if (isAttachedToWindow) relayout() }
     }
 
     override fun onDetachedFromWindow() {

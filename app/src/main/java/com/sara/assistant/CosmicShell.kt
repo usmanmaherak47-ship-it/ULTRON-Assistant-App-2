@@ -72,9 +72,18 @@ object CosmicTheme {
 
     fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
 
+    fun bgColorsForStyle(styleIdx: Int): IntArray = when (styleIdx.coerceIn(0, 5)) {
+        1 -> intArrayOf(0xFF04050D.toInt(), 0xFF0B1024.toInt(), 0xFF02030A.toInt()) // Deep Space
+        2 -> intArrayOf(0xFF1A0736.toInt(), 0xFF42126C.toInt(), 0xFF120526.toInt()) // Galaxy Purple
+        3 -> intArrayOf(0xFF021A2B.toInt(), 0xFF064A6E.toInt(), 0xFF032036.toInt()) // Ocean Glow
+        4 -> intArrayOf(0xFF12082E.toInt(), 0xFF1F2B78.toInt(), 0xFF3E0A4E.toInt()) // Cyber Neon
+        5 -> intArrayOf(0xFF0A0C12.toInt(), 0xFF161A24.toInt(), 0xFF080A10.toInt()) // Minimal Dark
+        else -> intArrayOf(BG_TOP, BG_MID, BG_BOT) // Nebula Blue
+    }
+
     fun cosmicBg(): Drawable = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
-        intArrayOf(BG_TOP, BG_MID, BG_BOT)
+        bgColorsForStyle(Store.i("cosmic_bg_style", 0))
     )
 
     fun glassPanel(ctx: Context, radiusDp: Int = 18, strokeColor: Int = GLASS_BORDER): Drawable {
@@ -173,17 +182,24 @@ object CosmicShell {
     private val navEntries = listOf(
         NavEntry("home", "Dashboard", "home"),
         NavEntry("mic", "AI & Voice", "hub_ai", setOf("hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules")),
-        NavEntry("monitor", "Workspace", "hub_workspace"),
-        NavEntry("link", "Connectors", "connections"),
-        NavEntry("phone", "Device", "set_phone"),
-        NavEntry("cube", "Studio", "sites"),
-        NavEntry("gear", "Settings", "settings")
+        NavEntry("monitor", "Workspace", "hub_workspace", setOf("hub_workspace", "docs", "browser_agent", "code_studio", "termux", "ocr", "setupguides")),
+        NavEntry("link", "Connectors", "connections", setOf("connections", "conn_youtube", "conn_tiktok", "conn_facebook", "conn_instagram", "conn_google")),
+        NavEntry("phone", "Device", "set_phone", setOf("set_phone", "perms", "set_priv", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "unlock")),
+        NavEntry("cube", "Studio", "sites", setOf("sites", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector", "studio_web", "routines")),
+        NavEntry("gear", "Settings", "settings", setOf("settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about", "advanced"))
     )
 
     fun isCosmicRoute(route: String): Boolean =
-        route in setOf("hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules")
+        route in setOf(
+            "hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules",
+            "hub_workspace", "docs", "browser_agent", "code_studio", "termux", "ocr", "setupguides",
+            "connections", "conn_youtube", "conn_tiktok", "conn_facebook", "conn_instagram", "conn_google",
+            "set_phone", "perms", "set_priv", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "unlock",
+            "sites", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector",
+            "settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about"
+        )
 
-    private fun readBatteryPct(ctx: Context): Int {
+    internal fun readBatteryPct(ctx: Context): Int {
         return try {
             val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
             val direct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
@@ -197,7 +213,7 @@ object CosmicShell {
         } catch (_: Throwable) { 80 }
     }
 
-    private fun readRamPct(ctx: Context): Int {
+    internal fun readRamPct(ctx: Context): Int {
         return try {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 50
             val m = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
@@ -205,7 +221,7 @@ object CosmicShell {
         } catch (_: Throwable) { 50 }
     }
 
-    private fun readCpuPct(): Int {
+    internal fun readCpuPct(): Int {
         return try {
             RandomAccessFile("/proc/loadavg", "r").use { raf ->
                 val first = raf.readLine().orEmpty().trim().split(Regex("\\s+")).firstOrNull()?.toDoubleOrNull() ?: 0.35
@@ -219,7 +235,7 @@ object CosmicShell {
         }
     }
 
-    private fun isNetworkOnline(ctx: Context): Boolean {
+    internal fun isNetworkOnline(ctx: Context): Boolean {
         return try {
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
             val net = cm.activeNetwork ?: return false
@@ -637,7 +653,12 @@ class CosmicBrowserPanel(
 
     private val progCb: (Int) -> Unit = { p -> post { setProgress(p) } }
     private val urlCb: (String) -> Unit = { u -> post { if (!urlBox.hasFocus()) urlBox.setText(u) } }
-    private val needWebCb: (String) -> Unit = { u -> post { ensureWeb().loadUrl(u) } }
+    private val needWebCb: (String) -> Unit = { u ->
+        post {
+            val w = ensureWeb()
+            if (u != "about:blank") w.loadUrl(u)
+        }
+    }
 
     init {
         orientation = LinearLayout.VERTICAL

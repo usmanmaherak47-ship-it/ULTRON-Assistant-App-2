@@ -92,15 +92,15 @@ object LiveModels {
         val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.SECONDS).build()
         fun done(s: String) { if (res[0].isEmpty()) { res[0] = s; latch.countDown() } }
         val ws = client.newWebSocket(Request.Builder().url(wsUrl(key)).build(), object : WebSocketListener() {
-            override fun onOpen(w: WebSocket, r: Response) {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
                 val setup = JSONObject().put("setup", JSONObject().put("model", "models/$model")
                     .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO"))))
-                w.send(setup.toString())
+                webSocket.send(setup.toString())
             }
-            override fun onMessage(w: WebSocket, text: String) { if (text.contains("setupComplete")) done("OK") }
-            override fun onMessage(w: WebSocket, bytes: ByteString) { if (bytes.utf8().contains("setupComplete")) done("OK") }
-            override fun onFailure(w: WebSocket, t: Throwable, r: Response?) { done(describe(t, r)) }
-            override fun onClosed(w: WebSocket, code: Int, reason: String) { done(explain(code, reason).ifBlank { "closed $code" }) }
+            override fun onMessage(webSocket: WebSocket, text: String) { if (text.contains("setupComplete")) done("OK") }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) { if (bytes.utf8().contains("setupComplete")) done("OK") }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { done(describe(t, response)) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { done(explain(code, reason).ifBlank { "closed $code" }) }
         })
         val finished = latch.await(14, TimeUnit.SECONDS)
         try { ws.close(1000, "test") } catch (_: Throwable) { }

@@ -37,6 +37,7 @@ object Privacy {
     fun userList(): List<String> = Store.s("privblock").split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
 
     fun blocked(pkg: String): Boolean {
+        if (!Store.b("priv_protected_apps_on", true)) return false
         if (pkg.isBlank()) return false
         val p = pkg.lowercase()
         if (p == "com.sara.assistant") return false
@@ -69,6 +70,7 @@ object Privacy {
     }
 
     @Synchronized fun log(kind: String, what: String) {
+        if (!Store.b("priv_log_enabled", true)) return
         try {
             val a = try { JSONArray(file().readText()) } catch (e: Exception) { JSONArray() }
             val now = System.currentTimeMillis()
@@ -123,6 +125,15 @@ object Privacy {
         "mic" -> "Microphone"
         "blocked" -> "Protected app roka"
         "notifications" -> "Notification (live)"
+        "privacy_update" -> "Privacy updated"
+        "face_unlock" -> "Biometric Lock verified"
+        "vision_capture" -> "Screenshot Vision"
+        "smart_home" -> "Smart Home"
+        "pc_bridge" -> "PC-Phone Bridge"
+        "accessibility_test" -> "Accessibility verified"
+        "sentinel_block" -> "Sentinel blocked"
+        "sentinel_allow" -> "Sentinel allowed"
+        "sentinel_deny" -> "Sentinel denied"
         else -> kind
     }
 }

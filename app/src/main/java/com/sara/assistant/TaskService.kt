@@ -27,10 +27,15 @@ class TaskService : Service() {
     private fun build(title: String, text: String): Notification {
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 3, Intent(this, TaskService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
+        val action = Notification.Action.Builder(
+            android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_pause),
+            "Roko",
+            stop
+        ).build()
         return Notification.Builder(this, "sara_taskrun").setContentTitle("ULTRON task: $title")
             .setContentText(text.take(100)).setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(pi).setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause, "Roko", stop).build()
+            .addAction(action).build()
     }
 
     @Suppress("DEPRECATION")

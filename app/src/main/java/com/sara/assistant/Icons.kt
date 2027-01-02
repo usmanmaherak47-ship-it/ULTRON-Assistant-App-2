@@ -162,6 +162,104 @@ class IconView(ctx: Context, private val name: String, private val col: Int) : V
                 poly(c, 12f, 3f, 20f, 7.5f, 20f, 16.5f, 12f, 21f, 4f, 16.5f, 4f, 7.5f)
                 pl(c, 4f, 7.5f, 12f, 12f, 20f, 7.5f); ln(c, 12f, 12f, 12f, 21f)
             }
+            "code" -> { pl(c, 8f, 7f, 3f, 12f, 8f, 17f); pl(c, 16f, 7f, 21f, 12f, 16f, 17f); ln(c, 13.5f, 5.5f, 10.5f, 18.5f) }
+            "terminal" -> { box(c, 3f, 4f, 21f, 20f, 2.5f); pl(c, 7f, 9f, 11f, 12.5f, 7f, 16f); ln(c, 13f, 16f, 17f, 16f) }
+            "video" -> { box(c, 3f, 6.5f, 15.5f, 17.5f, 2.5f); poly(c, 15.5f, 10f, 21f, 7f, 21f, 17f, 15.5f, 14f) }
+            "eye" -> { arc(c, 3f, 6f, 21f, 18f, 195f, 150f); arc(c, 3f, 6f, 21f, 18f, 15f, 150f); ring(c, 12f, 12f, 2.6f) }
+            "copy" -> { box(c, 8.5f, 8.5f, 19.5f, 20f, 2f); pl(c, 15.5f, 8.5f, 15.5f, 4.5f, 4.5f, 4.5f, 4.5f, 15.5f, 8.5f, 15.5f) }
+            "upload" -> { ln(c, 12f, 16f, 12f, 5f); pl(c, 8f, 9f, 12f, 4.5f, 16f, 9f); pl(c, 5f, 16f, 5f, 19.5f, 19f, 19.5f, 19f, 16f) }
+            "stop" -> { box(c, 6f, 6f, 18f, 18f, 2f) }
+            "folder" -> { pl(c, 3f, 7f, 3f, 19f, 21f, 19f, 21f, 9f, 12f, 9f, 10f, 6f, 3f, 6f, 3f, 7f) }
+            "doc" -> { pl(c, 6f, 3f, 15f, 3f, 19f, 7f, 19f, 21f, 6f, 21f, 6f, 3f); pl(c, 15f, 3f, 15f, 7f, 19f, 7f); ln(c, 9f, 12f, 16f, 12f); ln(c, 9f, 16f, 14f, 16f) }
+            "mail" -> { box(c, 3f, 5f, 21f, 19f, 2.5f); pl(c, 3.8f, 6.5f, 12f, 13f, 20.2f, 6.5f) }
+            "calendar" -> { box(c, 3.5f, 5f, 20.5f, 20f, 2.5f); ln(c, 3.5f, 9.5f, 20.5f, 9.5f); ln(c, 8f, 3f, 8f, 6.5f); ln(c, 16f, 3f, 16f, 6.5f); dot(c, 9f, 14f, 1f); dot(c, 15f, 14f, 1f) }
+            "chart" -> { box(c, 3.5f, 4f, 20.5f, 20f, 3f); ln(c, 8f, 16f, 8f, 12f); ln(c, 12f, 16f, 12f, 8f); ln(c, 16f, 16f, 16f, 10.5f) }
+            "disconnect" -> {
+                arc(c, 3.5f, 7.5f, 11.5f, 16.5f, 90f, 180f); ln(c, 7.5f, 7.5f, 9.5f, 7.5f); ln(c, 7.5f, 16.5f, 9.5f, 16.5f)
+                arc(c, 12.5f, 7.5f, 20.5f, 16.5f, -90f, 180f); ln(c, 14.5f, 7.5f, 16.5f, 7.5f); ln(c, 14.5f, 16.5f, 16.5f, 16.5f)
+                ln(c, 10f, 18.5f, 14f, 5.5f)
+            }
+            "fingerprint" -> {
+                arc(c, 5f, 4f, 19f, 20f, 200f, 150f)
+                arc(c, 7.5f, 6.5f, 16.5f, 18.5f, 190f, 195f)
+                arc(c, 10f, 9f, 14f, 16f, 180f, 210f)
+                ln(c, 12f, 11.5f, 12f, 19.5f)
+                arc(c, 6f, 11f, 18f, 21f, 20f, 80f)
+            }
+            "face_scan" -> {
+                pl(c, 4f, 8f, 4f, 4f, 8f, 4f); pl(c, 16f, 4f, 20f, 4f, 20f, 8f)
+                pl(c, 4f, 16f, 4f, 20f, 8f, 20f); pl(c, 16f, 20f, 20f, 20f, 20f, 16f)
+                dot(c, 9.5f, 10f, 0.9f); dot(c, 14.5f, 10f, 0.9f)
+                arc(c, 9f, 11.5f, 15f, 16.5f, 20f, 140f)
+                ln(c, 6f, 12.2f, 18f, 12.2f)
+            }
+            "eye_scan" -> {
+                pl(c, 4f, 8f, 4f, 4f, 8f, 4f); pl(c, 16f, 4f, 20f, 4f, 20f, 8f)
+                pl(c, 4f, 16f, 4f, 20f, 8f, 20f); pl(c, 16f, 20f, 20f, 20f, 20f, 16f)
+                arc(c, 6f, 7.5f, 18f, 16.5f, 195f, 150f); arc(c, 6f, 7.5f, 18f, 16.5f, 15f, 150f)
+                ring(c, 12f, 12f, 1.9f)
+            }
+            "bridge" -> {
+                box(c, 3f, 4.5f, 14f, 13.5f, 2f); ln(c, 5.5f, 16f, 11.5f, 16f)
+                box(c, 14.5f, 9.5f, 21f, 20.5f, 2f); dot(c, 17.75f, 18.2f, 0.7f)
+                ln(c, 9f, 9f, 17f, 9f)
+            }
+            "keyboard" -> {
+                box(c, 3f, 6f, 21f, 18f, 2.5f)
+                dot(c, 7f, 10f, 0.8f); dot(c, 10.3f, 10f, 0.8f); dot(c, 13.6f, 10f, 0.8f); dot(c, 17f, 10f, 0.8f)
+                ln(c, 7.5f, 14.5f, 16.5f, 14.5f)
+            }
+            "cursor" -> poly(c, 6f, 4f, 6f, 18.5f, 10.2f, 14.5f, 13.5f, 20f, 16f, 18.8f, 12.8f, 13.2f, 18f, 13f)
+            "pin" -> {
+                arc(c, 6f, 3.5f, 18f, 15.5f, 180f, 180f)
+                pl(c, 6f, 9.5f, 12f, 20.5f, 18f, 9.5f)
+                ring(c, 12f, 9.5f, 2.3f)
+            }
+            "layers" -> {
+                poly(c, 12f, 4f, 20f, 8.5f, 12f, 13f, 4f, 8.5f)
+                pl(c, 4f, 12.5f, 12f, 17f, 20f, 12.5f)
+                pl(c, 4f, 16.5f, 12f, 21f, 20f, 16.5f)
+            }
+            "bug" -> {
+                box(c, 8f, 8f, 16f, 18.5f, 4f)
+                arc(c, 9.5f, 5f, 14.5f, 9f, 180f, 180f)
+                ln(c, 4.5f, 10f, 8f, 11f); ln(c, 4f, 14f, 8f, 14f); ln(c, 5f, 18f, 8.2f, 16.8f)
+                ln(c, 19.5f, 10f, 16f, 11f); ln(c, 20f, 14f, 16f, 14f); ln(c, 19f, 18f, 15.8f, 16.8f)
+                ln(c, 12f, 8.5f, 12f, 18f)
+            }
+            "workflow" -> {
+                box(c, 3.5f, 4f, 10f, 9f, 2f)
+                box(c, 14f, 15f, 20.5f, 20f, 2f)
+                box(c, 14f, 4f, 20.5f, 9f, 2f)
+                box(c, 3.5f, 15f, 10f, 20f, 2f)
+                ln(c, 10f, 6.5f, 14f, 6.5f); ln(c, 17.2f, 9f, 17.2f, 15f); ln(c, 14f, 17.5f, 10f, 17.5f)
+            }
+            "android_bot" -> {
+                arc(c, 6f, 6f, 18f, 16f, 180f, 180f)
+                ln(c, 6f, 11f, 18f, 11f)
+                box(c, 6f, 12f, 18f, 19.5f, 1.8f)
+                ln(c, 8.5f, 6.8f, 6.5f, 3.5f); ln(c, 15.5f, 6.8f, 17.5f, 3.5f)
+                dot(c, 9.5f, 9.1f, 0.7f); dot(c, 14.5f, 9.1f, 0.7f)
+            }
+            "wand" -> {
+                ln(c, 4.5f, 19.5f, 16.5f, 7.5f)
+                poly(c, 16.5f, 7.5f, 18.5f, 5.5f, 19.5f, 6.5f, 17.5f, 8.5f)
+                ln(c, 19f, 3f, 19f, 5f); ln(c, 18f, 4f, 20f, 4f)
+                ln(c, 12f, 3.5f, 12f, 5.5f); ln(c, 11f, 4.5f, 13f, 4.5f)
+                ln(c, 20f, 11f, 20f, 13f); ln(c, 19f, 12f, 21f, 12f)
+            }
+            "cpu" -> {
+                box(c, 6.5f, 6.5f, 17.5f, 17.5f, 2f)
+                box(c, 9.5f, 9.5f, 14.5f, 14.5f, 1f)
+                ln(c, 9f, 3.5f, 9f, 6.5f); ln(c, 15f, 3.5f, 15f, 6.5f)
+                ln(c, 9f, 17.5f, 9f, 20.5f); ln(c, 15f, 17.5f, 15f, 20.5f)
+                ln(c, 3.5f, 9f, 6.5f, 9f); ln(c, 3.5f, 15f, 6.5f, 15f)
+                ln(c, 17.5f, 9f, 20.5f, 9f); ln(c, 17.5f, 15f, 20.5f, 15f)
+            }
+            "pen" -> {
+                poly(c, 4f, 20f, 8.5f, 19f, 19.5f, 8f, 16f, 4.5f, 5f, 15.5f)
+                ln(c, 14f, 6.5f, 17.5f, 10f)
+            }
             else -> ring(c, 12f, 12f, 8f)
         }
     }
