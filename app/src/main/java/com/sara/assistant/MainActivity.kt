@@ -87,7 +87,7 @@ class MainActivity : Activity(), Brain.UI {
     private var ocrResult = ""
     private var taskViewId = 0L
     private var micHolder: FrameLayout? = null
-    private var cosmicDashHolder: CosmicDashboardCenter.Holder? = null
+    private var cosmicArtView: CosmicDashboardArtView? = null
     private val pageByScreen = HashMap<String, Int>()
     private fun landscapeUi() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -576,9 +576,9 @@ class MainActivity : Activity(), Brain.UI {
     override fun state() { hd.post {
         if (isFinishing || isDestroyed) return@post
         if (cur == "home") {
-            val cosmic = cosmicDashHolder
-            if (cosmic != null) {
-                cosmic.refreshMic()
+            val art = cosmicArtView
+            if (art != null) {
+                art.invalidate()
                 return@post
             }
             val h = micHolder
@@ -599,11 +599,8 @@ class MainActivity : Activity(), Brain.UI {
 
     private fun dashboardAction(action: String) {
         when (action) {
-            "home" -> tab("home")
-            "hub_ai" -> tab("hub_ai")
-            "hub_workspace" -> tab("hub_workspace")
-            "set_priv" -> tab("set_priv")
-            "tasks" -> tab("tasks")
+            "home", "hub_ai", "hub_workspace", "connections", "set_phone", "sites", "settings", "set_priv" -> tab(action)
+            "diag", "about", "set_ai", "set_look", "profile", "agent", "tasks", "activity", "chat" -> go(action)
             "voice", "mic" -> { if (cur != "home") tab("home"); power() }
             "workspace" -> tab("chat")
             "tools" -> tab("features")
@@ -614,10 +611,7 @@ class MainActivity : Activity(), Brain.UI {
             "files" -> tab("docs")
             "memory" -> tab("memory")
             "integrations" -> tab("advanced")
-            "settings" -> tab("settings")
             "display" -> tab("display")
-            "profile" -> tab("profile")
-            "diag" -> tab("diag")
             "youtube" -> {
                 if (com.sara.assistant.connectors.WebSessionChecker.isWebConnected("youtube")) {
                     WebAgent.userLoad("https://studio.youtube.com/")
@@ -627,7 +621,6 @@ class MainActivity : Activity(), Brain.UI {
                 }
             }
             "chatgpt" -> openSocialApp("com.openai.chatgpt", "https://chatgpt.com")
-            "chat" -> tab("chat")
         }
     }
 
@@ -660,9 +653,13 @@ class MainActivity : Activity(), Brain.UI {
             CrashLog.crumb("screen $cur")
             ActivityLog.listener = null
             ringAnim?.cancel(); ringAnim = null
-            chatBox = null; chatScroll = null; micHolder = null; cosmicDashHolder = null
+            chatBox = null; chatScroll = null; micHolder = null; cosmicArtView = null
             val v = build()
-            window.statusBarColor = if (Th.dark) 0xFF050000.toInt() else 0xFFFFF6F6.toInt()
+            window.statusBarColor = when {
+                cur == "home" || CosmicShell.isCosmicRoute(cur) -> CosmicTheme.BG_TOP
+                Th.dark -> 0xFF050000.toInt()
+                else -> 0xFFFFF6F6.toInt()
+            }
             setContentView(v)
             if (anim && Store.b("anim", true)) {
                 v.alpha = 0f
@@ -723,7 +720,14 @@ class MainActivity : Activity(), Brain.UI {
             else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
         val root = FrameLayout(this).apply { background = bgDrawable() }
-        if (CosmicShell.isCosmicRoute(cur)) {
+        if (cur == "home") {
+            root.background = CosmicTheme.cosmicBg()
+            val art = CosmicDashboardArtView(this) { dashboardAction(it) }.also { cosmicArtView = it }
+            root.addView(art, FrameLayout.LayoutParams(-1, -1))
+            try {
+                root.addView(CosmicBrowserOverlay(this), FrameLayout.LayoutParams(-1, -1))
+            } catch (_: Throwable) { }
+        } else if (CosmicShell.isCosmicRoute(cur)) {
             root.background = CosmicTheme.cosmicBg()
             root.addView(
                 CosmicShell.build(
@@ -753,7 +757,7 @@ class MainActivity : Activity(), Brain.UI {
             col.addView(screen(), LinearLayout.LayoutParams(-1, 0, 1f))
             root.addView(col, FrameLayout.LayoutParams(-1, -1))
         }
-        if (Store.b("edgeglow", true) && !SaraService.glowActive && !CosmicShell.isCosmicRoute(cur)) {
+        if (Store.b("edgeglow", true) && !SaraService.glowActive && cur != "home" && !CosmicShell.isCosmicRoute(cur)) {
             root.addView(EdgeGlowView(this), FrameLayout.LayoutParams(-1, -1))
         }
         return root
@@ -795,19 +799,7 @@ class MainActivity : Activity(), Brain.UI {
     }
 
     private fun screen(): View = when (cur) {
-        "home" -> {
-            val holder = CosmicDashboardCenter.build(
-                ctx = this,
-                onToggleVoice = { power() },
-                onNavigate = { dest -> go(dest) },
-                onOpenCamera = {
-                    try { startActivityForResult(Intent("android.media.action.IMAGE_CAPTURE"), 9) }
-                    catch (_: Exception) { toast("Camera app nahi mili") }
-                }
-            )
-            cosmicDashHolder = holder
-            holder.root
-        }
+        "home" -> CosmicDashboardArtView(this) { dashboardAction(it) }.also { cosmicArtView = it }
         "chat" -> chat()
         "features" -> features()
         "explore" -> explore()

@@ -160,10 +160,10 @@ class CosmicBackdropView(ctx: Context) : View(ctx) {
 }
 
 /**
- * Persistent 3-zone Cosmic HUD Shell used by Dashboard & AI & Voice screens:
+ * Persistent 3-zone Cosmic HUD Shell used by AI & Voice screens:
  * - Top Status Bar (ULTRON + AIRA, Online/Version/Engine/Battery pills, Settings/Palette/Profile)
  * - Left Sidebar (7 navigation items, All Functions/Working/New, CPU/RAM/Battery gauges, ULTRON Server card)
- * - Center Stage Slot (Dashboard Hologram OR Luminous Frost-White AI & Voice Screens)
+ * - Center Stage Slot (Luminous Frost-White AI & Voice Screens)
  * - Right Persistent Frost-White Web Browser Panel (live WebAgent WebView + fullscreen expand toggle)
  */
 object CosmicShell {
@@ -181,7 +181,7 @@ object CosmicShell {
     )
 
     fun isCosmicRoute(route: String): Boolean =
-        route in setOf("home", "hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules")
+        route in setOf("hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules")
 
     private fun readBatteryPct(ctx: Context): Int {
         return try {

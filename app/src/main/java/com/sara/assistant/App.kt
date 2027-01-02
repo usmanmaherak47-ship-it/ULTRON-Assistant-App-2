@@ -42,6 +42,8 @@ class App : Application() {
         try { WebAgent.trimMemory(level) } catch (_: Throwable) { }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             UltronDashboardView.releaseCache()
+            CosmicDashboardArtView.releaseCache()
+            CosmicHologramView.releaseCache()
         }
     }
 
@@ -50,6 +52,8 @@ class App : Application() {
         CrashLog.crumb("onLowMemory")
         try { WebAgent.trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE) } catch (_: Throwable) { }
         UltronDashboardView.releaseCache()
+        CosmicDashboardArtView.releaseCache()
+        CosmicHologramView.releaseCache()
     }
 }
 

@@ -3,11 +3,11 @@ package com.sara.assistant
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -20,15 +20,133 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.sara.assistant.CosmicTheme.cosmicPress
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * Center Cosmic Hologram canvas matching Dashboard_final:
- * Cosmic starfield, concentric glowing orbital pedestal rings, luminous flowing cyan/blue AIRA hologram
- * (shaped by Personality settings), rising cyan/gold particles, and live audio-reactive waveform.
+ * Cosmic starfield & nebula, concentric glowing orbital pedestal rings, the REAL AIRA hologram
+ * character extracted cleanly from R.drawable.ultron_dashboard (with smooth flowing hair mesh warp
+ * and motionless face), rising cyan/gold particles, and live audio-reactive waveform.
  */
 class CosmicHologramView(ctx: Context) : View(ctx) {
+
+    companion object {
+        // Exact crop bounds in 1536x864 dashboard artwork around the AIRA hologram character
+        private const val ART_W = 1536f
+        private const val ART_H = 864f
+        private const val CROP_L = 338f
+        private const val CROP_T = 114f
+        private const val CROP_R = 928f
+        private const val CROP_B = 704f
+
+        @Volatile private var cachedHologram: Bitmap? = null
+        @Volatile private var loadingHologram = false
+
+        fun releaseCache() {
+            cachedHologram = null
+        }
+
+        private fun extractAiraHologram(appCtx: Context): Bitmap? {
+            val opts = BitmapFactory.Options().apply { inScaled = false }
+            val full = BitmapFactory.decodeResource(appCtx.resources, R.drawable.ultron_dashboard, opts)
+                ?: return null
+            val sx = full.width / ART_W
+            val sy = full.height / ART_H
+            val x0 = (CROP_L * sx).toInt().coerceIn(0, full.width - 2)
+            val y0 = (CROP_T * sy).toInt().coerceIn(0, full.height - 2)
+            val cw = ((CROP_R - CROP_L) * sx).toInt().coerceIn(2, full.width - x0)
+            val ch = ((CROP_B - CROP_T) * sy).toInt().coerceIn(2, full.height - y0)
+
+            val pixels = IntArray(cw * ch)
+            full.getPixels(pixels, 0, cw, x0, y0, cw, ch)
+            try { full.recycle() } catch (_: Throwable) { }
+
+            val invSx = 1f / sx
+            val invSy = 1f / sy
+            for (row in 0 until ch) {
+                val oy = CROP_T + row * invSy
+                val ny = row / ch.toFloat()
+                // Smooth top & bottom edge feathering so there is no rectangular seam
+                val topFade = ((ny - 0.01f) / 0.08f).coerceIn(0f, 1f)
+                val botFade = ((0.99f - ny) / 0.08f).coerceIn(0f, 1f)
+                val edgeY = minOf(topFade, botFade)
+                val rowOff = row * cw
+
+                for (col in 0 until cw) {
+                    val ox = CROP_L + col * invSx
+                    val nx = col / cw.toFloat()
+                    val leftFade = ((nx - 0.01f) / 0.07f).coerceIn(0f, 1f)
+                    val rightFade = ((0.99f - nx) / 0.09f).coerceIn(0f, 1f)
+                    val edgeMask = edgeY * minOf(leftFade, rightFade)
+                    if (edgeMask <= 0.01f) {
+                        pixels[rowOff + col] = 0
+                        continue
+                    }
+
+                    // Cleanly remove the old baked red "Ready to help you" box at right (ox >= 836, oy in 290..508)
+                    val cardMask = if (ox > 834f && oy in 290f..508f) {
+                        ((846f - ox) / 14f).coerceIn(0f, 1f)
+                    } else 1f
+                    if (cardMask <= 0.01f) {
+                        pixels[rowOff + col] = 0
+                        continue
+                    }
+
+                    // Cleanly clear where the old bottom mic ring overlapped bottom pedestal center
+                    val micCutMask = if (ox in 620f..766f && oy > 668f) {
+                        ((686f - oy) / 18f).coerceIn(0f, 1f)
+                    } else 1f
+                    if (micCutMask <= 0.01f) {
+                        pixels[rowOff + col] = 0
+                        continue
+                    }
+
+                    val px = pixels[rowOff + col]
+                    val r = (px ushr 16) and 0xFF
+                    val g = (px ushr 8) and 0xFF
+                    val b = px and 0xFF
+
+                    // Suppress red HUD borders/accents while keeping glowing cyan/blue/white AIRA pixels
+                    val warmth = (r - b).coerceAtLeast(0)
+                    val redKill = (1f - ((warmth - 8) / 26f)).coerceIn(0f, 1f)
+                    val cyanLum = maxOf(b, (g * 0.65f + b * 0.35f).toInt())
+                    val lumAlpha = ((cyanLum - 12) / 170f).coerceIn(0f, 1f)
+                    val a = (lumAlpha * redKill * edgeMask * cardMask * micCutMask * 255f).toInt().coerceIn(0, 255)
+
+                    if (a <= 2) {
+                        pixels[rowOff + col] = 0
+                    } else {
+                        val outR = minOf(r, ((g + b) * 0.46f).toInt()).coerceIn(0, 255)
+                        val outG = g.coerceIn(0, 255)
+                        val outB = b.coerceIn(0, 255)
+                        pixels[rowOff + col] = (a shl 24) or (outR shl 16) or (outG shl 8) or outB
+                    }
+                }
+            }
+
+            return Bitmap.createBitmap(pixels, cw, ch, Bitmap.Config.ARGB_8888)
+        }
+    }
+
+    private var hologramBmp: Bitmap? = cachedHologram
+
+    init {
+        if (hologramBmp == null && !loadingHologram) {
+            loadingHologram = true
+            val appCtx = ctx.applicationContext
+            Thread {
+                val bmp = try { extractAiraHologram(appCtx) } catch (_: Throwable) { null }
+                if (bmp != null) cachedHologram = bmp
+                loadingHologram = false
+                post {
+                    hologramBmp = bmp ?: cachedHologram
+                    invalidate()
+                }
+            }.start()
+        }
+    }
+
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -40,11 +158,22 @@ class CosmicHologramView(ctx: Context) : View(ctx) {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
     }
-    private val path = Path()
     private val oval = RectF()
     private val mouthFrame = FloatArray(2)
     private val t0 = System.nanoTime()
     private var ampSm = 0f
+
+    // Hair-wave mesh (same gentle motion on left/lower hair as UltronDashboardView, face completely fixed)
+    private val meshW = 16
+    private val meshH = 14
+    private val verts = FloatArray((meshW + 1) * (meshH + 1) * 2)
+
+    private fun blob(x: Float, y: Float, cx: Float, cy: Float, rx: Float, ry: Float): Float {
+        val dx = (x - cx) / rx
+        val dy = (y - cy) / ry
+        val d = 1f - dx * dx - dy * dy
+        return if (d <= 0f) 0f else d * d * (3f - 2f * d)
+    }
 
     override fun onDraw(c: Canvas) {
         if (width <= 0 || height <= 0) return
@@ -62,143 +191,100 @@ class CosmicHologramView(ctx: Context) : View(ctx) {
 
         // Deep cosmic nebula radial background
         bgPaint.shader = RadialGradient(
-            w * 0.48f, h * 0.45f, maxOf(w, h) * 0.72f,
-            intArrayOf(0xFF144E9C.toInt(), 0xFF0A245C.toInt(), 0xFF030B22.toInt()),
+            w * 0.45f, h * 0.43f, maxOf(w, h) * 0.75f,
+            intArrayOf(0xFF1554A6.toInt(), 0xFF0A245C.toInt(), 0xFF030B22.toInt()),
             floatArrayOf(0f, 0.55f, 1f),
             Shader.TileMode.CLAMP
         )
         c.drawRect(0f, 0f, w, h, bgPaint)
         bgPaint.shader = null
 
-        val cx = w * 0.46f
+        val cx = w * 0.44f
         val cy = h * 0.42f
         val baseR = minOf(w, h) * 0.34f
 
-        // Outer cosmic rotating portal rings
+        // Outer cosmic rotating portal rings (accent reflects Pill / Orb / Circle setting subtly)
         for (i in 0..3) {
             val rad = baseR * (0.78f + i * 0.18f)
             ringPaint.color = if (i % 2 == 0) 0xFF42C8FF.toInt() else 0xFF7B9EFF.toInt()
             ringPaint.alpha = (55 + (if (Brain.active) 45 else 15) + i * 10).coerceIn(20, 150)
-            ringPaint.strokeWidth = (1.3f + i * 0.35f)
+            ringPaint.strokeWidth = (if (shape == "circle") 2.2f else 1.4f) + i * 0.35f
             c.drawCircle(cx, cy, rad, ringPaint)
 
-            // Orbital dash arcs
             oval.set(cx - rad, cy - rad, cx + rad, cy + rad)
             val sweepStart = (t * (14f + i * 8f) * if (i % 2 == 0) 1f else -1f) % 360f
-            ringPaint.alpha = 135
+            ringPaint.alpha = 140
             c.drawArc(oval, sweepStart, 65f, false, ringPaint)
             c.drawArc(oval, sweepStart + 180f, 45f, false, ringPaint)
         }
 
         // Bottom glowing holographic pedestal discs
-        val pedY = h * 0.75f
+        val pedY = h * 0.74f
         for (i in 0..3) {
-            val rx = baseR * (1.05f - i * 0.19f)
-            val ry = rx * 0.22f
+            val rx = baseR * (1.08f - i * 0.19f)
+            val ry = rx * 0.21f
             oval.set(cx - rx, pedY - ry, cx + rx, pedY + ry)
             ringPaint.color = if (Brain.active) 0xFF56F0FF.toInt() else 0xFF39A8FF.toInt()
-            ringPaint.alpha = (180 - i * 32).coerceIn(40, 210)
+            ringPaint.alpha = (185 - i * 32).coerceIn(40, 210)
             ringPaint.strokeWidth = 2.2f
             c.drawOval(oval, ringPaint)
         }
 
-        // Hologram presence (Silhouette / Pill / Orb / Circle)
+        // Real AIRA Hologram Character (preserved exact artwork from R.drawable.ultron_dashboard)
         if (presence) {
-            // Soft luminous aura behind figure
             glowPaint.shader = RadialGradient(
-                cx, cy, baseR * (1.05f + ampSm * 0.25f),
-                intArrayOf(0xAA4BE4FF.toInt(), 0x441B72E8.toInt(), 0x00030B22),
+                cx, cy, baseR * (1.12f + ampSm * 0.24f),
+                intArrayOf(0x994BE4FF.toInt(), 0x331B72E8.toInt(), 0x00030B22),
                 null,
                 Shader.TileMode.CLAMP
             )
-            c.drawCircle(cx, cy, baseR * (1.05f + ampSm * 0.25f), glowPaint)
+            c.drawCircle(cx, cy, baseR * (1.12f + ampSm * 0.24f), glowPaint)
             glowPaint.shader = null
 
-            when (shape) {
-                "pill" -> {
-                    val pw = baseR * 1.15f
-                    val ph = baseR * 0.56f
-                    oval.set(cx - pw, cy - ph, cx + pw, cy + ph)
-                    glowPaint.shader = LinearGradient(
-                        oval.left, oval.top, oval.right, oval.bottom,
-                        0xCC4FE8FF.toInt(), 0xCC1E6EFF.toInt(), Shader.TileMode.CLAMP
-                    )
-                    c.drawRoundRect(oval, ph, ph, glowPaint)
-                    glowPaint.shader = null
-                    ringPaint.color = 0xEEB3F5FF.toInt()
-                    ringPaint.strokeWidth = 3f
-                    c.drawRoundRect(oval, ph, ph, ringPaint)
-                }
-                "circle" -> {
-                    for (rIdx in 0..2) {
-                        val r = baseR * (0.48f + rIdx * 0.14f + ampSm * 0.08f)
-                        ringPaint.color = if (rIdx == 0) 0xFFB8F8FF.toInt() else 0xFF39A8FF.toInt()
-                        ringPaint.alpha = 210 - rIdx * 55
-                        ringPaint.strokeWidth = (4.2f - rIdx * 1f)
-                        c.drawCircle(cx, cy, r, ringPaint)
-                    }
-                }
-                else -> {
-                    // Flowing luminous AIRA silhouette & ethereal light ribbons
-                    val headR = baseR * 0.26f
-                    val headY = cy - baseR * 0.34f
-                    // Flowing hair / aura strands
-                    for (sIdx in -4..4) {
-                        if (sIdx == 0) continue
-                        val side = sIdx.toFloat()
-                        path.reset()
-                        path.moveTo(cx + side * headR * 0.15f, headY - headR * 0.7f)
-                        val waveOff = sin(t * 2.1f + sIdx * 0.7f) * headR * (0.28f + ampSm * 0.35f)
-                        path.cubicTo(
-                            cx + side * headR * 0.9f + waveOff, headY + headR * 0.2f,
-                            cx + side * headR * 1.45f - waveOff, cy + baseR * 0.25f,
-                            cx + side * headR * 1.85f + waveOff, pedY - baseR * 0.06f
-                        )
-                        linePaint.color = if (abs(sIdx) % 2 == 0) 0xFF7AEFFF.toInt() else 0xFF3D9BFF.toInt()
-                        linePaint.alpha = (110 + (ampSm * 110).toInt()).coerceIn(60, 225)
-                        linePaint.strokeWidth = 2.6f
-                        c.drawPath(path, linePaint)
-                    }
-                    // Draped luminous shoulders/body silhouette
-                    path.reset()
-                    path.moveTo(cx - headR * 1.65f, pedY - baseR * 0.04f)
-                    path.cubicTo(
-                        cx - headR * 1.45f, cy - baseR * 0.05f,
-                        cx - headR * 0.65f, headY + headR * 0.9f,
-                        cx, headY + headR * 0.85f
-                    )
-                    path.cubicTo(
-                        cx + headR * 0.65f, headY + headR * 0.9f,
-                        cx + headR * 1.45f, cy - baseR * 0.05f,
-                        cx + headR * 1.65f, pedY - baseR * 0.04f
-                    )
-                    path.close()
-                    glowPaint.shader = LinearGradient(
-                        cx, headY, cx, pedY,
-                        0xCC70EFFF.toInt(), 0x551864DC.toInt(), Shader.TileMode.CLAMP
-                    )
-                    c.drawPath(path, glowPaint)
-                    glowPaint.shader = null
-                    ringPaint.color = 0xAA9CEFFF.toInt()
-                    ringPaint.strokeWidth = 2f
-                    c.drawPath(path, ringPaint)
+            val bmp = hologramBmp ?: cachedHologram?.also { hologramBmp = it }
+            if (bmp != null && !bmp.isRecycled) {
+                val cropW = CROP_R - CROP_L
+                val cropH = CROP_B - CROP_T
+                val targetH = minOf(h * 0.78f, (w * 0.92f) * (cropH / cropW))
+                val targetW = targetH * (cropW / cropH)
+                // Center AIRA nicely left of the floating status card so both look balanced
+                val drawLeft = ((w * 0.44f) - targetW * 0.56f).coerceIn(w * 0.01f, (w - targetW).coerceAtLeast(0f))
+                val drawTop = (h * 0.76f) - targetH
 
-                    // Smooth faceless luminous orb head (zero eyes/mouth)
-                    glowPaint.shader = RadialGradient(
-                        cx - headR * 0.2f, headY - headR * 0.2f, headR * 1.15f,
-                        intArrayOf(0xFFE0FCFF.toInt(), 0xFF42C4FF.toInt(), 0xCC124BB8.toInt()),
-                        null, Shader.TileMode.CLAMP
-                    )
-                    c.drawOval(
-                        cx - headR * 0.82f, headY - headR,
-                        cx + headR * 0.82f, headY + headR,
-                        glowPaint
-                    )
-                    glowPaint.shader = null
+                if (liveAnim) {
+                    var k = 0
+                    for (j in 0..meshH) {
+                        val vFrac = j / meshH.toFloat()
+                        val oy = CROP_T + cropH * vFrac
+                        for (i in 0..meshW) {
+                            val uFrac = i / meshW.toFloat()
+                            val ox = CROP_L + cropW * uFrac
+                            var weight = maxOf(
+                                blob(ox, oy, 535f, 330f, 185f, 235f),
+                                blob(ox, oy, 660f, 170f, 135f, 75f) * 0.6f,
+                                blob(ox, oy, 590f, 500f, 215f, 120f) * 0.8f
+                            )
+                            // Keep face & torso completely clean and stationary
+                            weight *= 1f - blob(ox, oy, 725f, 260f, 95f, 135f)
+                            if (i == 0 || j == 0 || i == meshW || j == meshH) weight = 0f
+
+                            val dx = weight * (5.5f * sin(t * 1.25f - oy * 0.019f + ox * 0.006f) +
+                                2.2f * sin(t * 2.05f - ox * 0.027f + oy * 0.011f)) * (1f + ampSm * 0.35f)
+                            val dy = weight * 2.8f * sin(t * 0.95f - ox * 0.017f - oy * 0.008f)
+
+                            verts[k++] = drawLeft + uFrac * targetW + dx * (targetW / cropW)
+                            verts[k++] = drawTop + vFrac * targetH + dy * (targetH / cropH)
+                        }
+                    }
+                    bmpPaint.alpha = (238 + (ampSm * 17f).toInt()).coerceIn(220, 255)
+                    c.drawBitmapMesh(bmp, meshW, meshH, verts, 0, null, 0, bmpPaint)
+                } else {
+                    oval.set(drawLeft, drawTop, drawLeft + targetW, drawTop + targetH)
+                    bmpPaint.alpha = 248
+                    c.drawBitmap(bmp, null, oval, bmpPaint)
                 }
             }
         } else {
-            // Minimal core ring when Avatar Presence is OFF
             ringPaint.color = 0xAA4BE4FF.toInt()
             ringPaint.strokeWidth = 3f
             c.drawCircle(cx, cy, baseR * (0.35f + ampSm * 0.1f), ringPaint)
@@ -207,7 +293,7 @@ class CosmicHologramView(ctx: Context) : View(ctx) {
         // Floating cyan + warm gold cosmic particles
         for (i in 0 until 28) {
             val p = (t * (0.06f + (i % 4) * 0.015f) + i * 0.37f) % 1f
-            val px = w * 0.12f + ((i * 157) % (w * 0.76f).toInt().coerceAtLeast(1)) + sin(t + i) * 8f
+            val px = w * 0.10f + ((i * 157) % (w * 0.78f).toInt().coerceAtLeast(1)) + sin(t + i) * 8f
             val py = h * 0.78f - p * h * 0.68f
             glowPaint.color = if (i % 4 == 0) 0xFFFFBA66.toInt() else 0xFF7AF2FF.toInt()
             glowPaint.alpha = (sin(p * 3.14159f) * (110f + ampSm * 130f)).toInt().coerceIn(0, 240)
