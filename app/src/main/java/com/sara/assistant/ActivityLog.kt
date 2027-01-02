@@ -47,6 +47,7 @@ object ActivityLog {
             else -> Kind.TOOL
         }
         log(kind, sb.toString())
+        try { LearningMemory.recordAction(name) } catch (_: Throwable) { }
     }
 
     private val bad = Regex("^(NAHI|ERR|error|browser error|PREVIEW FAIL)|nahi (hua|mila|chala|ho saka)|\\bfail", RegexOption.IGNORE_CASE)

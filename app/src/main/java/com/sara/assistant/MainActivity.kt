@@ -288,6 +288,11 @@ class MainActivity : Activity(), Brain.UI {
         "dev_vision" -> "Screenshot Vision"
         "dev_bridge" -> "PC-Phone Bridge"
         "dev_smarthome" -> "Smart Home"
+        "proactive_brain" -> "Proactive Brain"
+        "jarvis_listen" -> "Always Listening & Focus"
+        "learning_memory" -> "Learning Memory"
+        "self_healing" -> "Self Healing"
+        "jarvis_permissions" -> "Permission System"
         "unlock" -> "Face Lock"
         "termux" -> "Termux"
         "sites" -> "Studio"
@@ -378,6 +383,7 @@ class MainActivity : Activity(), Brain.UI {
             Updater.autoCheck(this)
         }, 350)
         Thread { try { Backup.autoIfDue(applicationContext) } catch (_: Throwable) { } }.start()
+        try { ProactiveBrain.start(applicationContext) } catch (_: Throwable) { }
         if (intent?.getBooleanExtra(FloatingBubbleService.EXTRA_START_VOICE, false) == true) {
             hd.postDelayed({ if (!isFinishing && !isDestroyed && !Brain.active) power() }, 650)
         }
@@ -431,8 +437,9 @@ class MainActivity : Activity(), Brain.UI {
         if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
+        try { Thread { SelfHealingEngine.flushOfflineQueue(applicationContext) }.start() } catch (_: Throwable) { }
         applyImmersiveMode()
-        if (cur in setOf("perms", "settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about", "wa", "termux", "unlock", "set_phone", "set_priv", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "tasks", "taskview", "syscontrols", "calls", "quickhub", "setupguides", "hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules", "sites", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector")) render(false)
+        if (cur in setOf("perms", "settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about", "wa", "termux", "unlock", "set_phone", "set_priv", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "tasks", "taskview", "syscontrols", "calls", "quickhub", "setupguides", "hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules", "sites", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector", "proactive_brain", "jarvis_listen", "learning_memory", "self_healing", "jarvis_permissions")) render(false)
     }
 
     override fun onPause() {
@@ -1062,6 +1069,32 @@ class MainActivity : Activity(), Brain.UI {
         )
         "dev_smarthome" -> CosmicDeviceCenter.buildSmartHome(
             ctx = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "proactive_brain" -> CosmicJarvisCenter.buildProactiveBrain(
+            act = this,
+            onBack = { back() },
+            onNavigate = { dest -> go(dest) },
+            onRefresh = { render(false) }
+        )
+        "jarvis_listen" -> CosmicJarvisCenter.buildAlwaysListening(
+            act = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "learning_memory" -> CosmicJarvisCenter.buildLearningMemory(
+            act = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "self_healing" -> CosmicJarvisTools.buildSelfHealing(
+            act = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "jarvis_permissions" -> CosmicJarvisTools.buildPermissionSystem(
+            act = this,
             onBack = { back() },
             onRefresh = { render(false) }
         )

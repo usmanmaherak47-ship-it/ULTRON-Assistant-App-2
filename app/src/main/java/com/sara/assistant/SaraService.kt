@@ -74,6 +74,7 @@ class SaraService : Service() {
         } catch (e: Exception) { }
         showGlow()
         glowActive = glow != null
+        try { ProactiveBrain.start(this) } catch (_: Throwable) { }
     }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {

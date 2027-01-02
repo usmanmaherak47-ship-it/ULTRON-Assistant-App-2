@@ -186,7 +186,7 @@ object CosmicShell {
         NavEntry("link", "Connectors", "connections", setOf("connections", "conn_youtube", "conn_tiktok", "conn_facebook", "conn_instagram", "conn_google")),
         NavEntry("phone", "Device", "set_phone", setOf("set_phone", "perms", "set_priv", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "unlock")),
         NavEntry("cube", "Studio", "sites", setOf("sites", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector", "studio_web", "routines")),
-        NavEntry("gear", "Settings", "settings", setOf("settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about", "advanced"))
+        NavEntry("gear", "Settings", "settings", setOf("settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about", "advanced", "proactive_brain", "jarvis_listen", "learning_memory", "self_healing", "jarvis_permissions"))
     )
 
     fun isCosmicRoute(route: String): Boolean =
@@ -196,7 +196,8 @@ object CosmicShell {
             "connections", "conn_youtube", "conn_tiktok", "conn_facebook", "conn_instagram", "conn_google",
             "set_phone", "perms", "set_priv", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "unlock",
             "sites", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector",
-            "settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about"
+            "settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about",
+            "proactive_brain", "jarvis_listen", "learning_memory", "self_healing", "jarvis_permissions"
         )
 
     internal fun readBatteryPct(ctx: Context): Int {

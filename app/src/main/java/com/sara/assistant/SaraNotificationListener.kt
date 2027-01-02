@@ -42,18 +42,20 @@ class SaraNotificationListener : NotificationListenerService() {
     private fun handle(sbn: StatusBarNotification) {
         if (Privacy.locked()) return
         val pkg = sbn.packageName
-        val isWa = pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
-        val waMode = isWa && Store.s("waauto", "Off") != "Off"
-        val helper = Store.b("wahelper", false)
-        if (!waMode && !helper) return
-        val allowed = isWa || pkg.contains("messaging") || pkg.contains("mms") || pkg.contains("sms")
-        if (!allowed) return
         if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val e = sbn.notification.extras
         val sender = e.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val conversation = e.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
         val text = e.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         if (sender.isBlank() || text.isBlank()) return
+        try { ProactiveBrain.onNotificationPosted(applicationContext, pkg, sender, text) } catch (_: Throwable) { }
+
+        val isWa = pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
+        val waMode = isWa && Store.s("waauto", "Off") != "Off"
+        val helper = Store.b("wahelper", false)
+        if (!waMode && !helper) return
+        val allowed = isWa || pkg.contains("messaging") || pkg.contains("mms") || pkg.contains("sms")
+        if (!allowed) return
         if (isWa) {
             val low = text.lowercase()
             if (sender == "WhatsApp" || low.startsWith("checking for new") || low.contains("new messages") ||

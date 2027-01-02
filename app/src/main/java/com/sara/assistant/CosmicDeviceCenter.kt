@@ -1545,6 +1545,94 @@ object CosmicDeviceCenter {
         actCard.addView(actRow2)
         col.addView(actCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(ctx, 8) })
 
+        // Jarvis PC-Phone Sync Extensions (Clipboard, Notification Mirror, Remote Commands, Share)
+        val syncCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = CosmicTheme.whiteCard(ctx, 14, 0xFFD5E4FB.toInt(), 0xFAFFFFFF.toInt())
+            setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+            elevation = dp(ctx, 2).toFloat()
+        }
+        syncCard.addView(tv(ctx, "Clipboard, Mirror & Remote Controls", 13.5f, CosmicTheme.INK_DARK, true))
+        syncCard.addView(tv(ctx, if (JarvisBridgeExtras.isConfigured()) "Ready to sync with configured PC endpoint" else "Not connected — set PC URL above for live sync", 10.5f, CosmicTheme.INK_MUTED).apply {
+            setPadding(0, dp(ctx, 2), 0, dp(ctx, 8))
+        })
+
+        val clipRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        clipRow.addView(CosmicDeviceUi.softOutlineButton(ctx, "send", "Push Clipboard") {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+            Thread {
+                val (_, msg) = JarvisBridgeExtras.pushClipboardSync(clipText)
+                hd.post { bridgeOutput = msg; onRefresh() }
+            }.start()
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(ctx, 6) })
+        clipRow.addView(CosmicDeviceUi.softOutlineButton(ctx, "copy", "Pull Clipboard") {
+            Thread {
+                val (ok, msg) = JarvisBridgeExtras.pullClipboardSync()
+                hd.post {
+                    if (ok && msg.isNotBlank()) {
+                        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                            .setPrimaryClip(ClipData.newPlainText("PC Clipboard", msg))
+                        bridgeOutput = "Pulled from PC & copied:\n${msg.take(200)}"
+                    } else bridgeOutput = msg
+                    onRefresh()
+                }
+            }.start()
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        syncCard.addView(clipRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(ctx, 8) })
+
+        val mirrorRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        mirrorRow.addView(LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tv(ctx, "Notification Mirror to PC", 12f, CosmicTheme.INK_DARK, true))
+            addView(tv(ctx, "Forward urgent phone notifications when PC URL is reachable", 10f, CosmicTheme.INK_MUTED))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        mirrorRow.addView(CosmicDeviceUi.toggleSwitch(ctx, JarvisBridgeExtras.isNotifMirrorOn()) { on ->
+            JarvisBridgeExtras.setNotifMirrorOn(on); onRefresh()
+        })
+        syncCard.addView(mirrorRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(ctx, 8) })
+
+        val cmdRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((lbl, cmd) in listOf("Play/Pause" to "media_play_pause", "Lock PC" to "lock_screen", "Vol +" to "vol_up", "Vol -" to "vol_down")) {
+            cmdRow.addView(CosmicDeviceUi.softOutlineButton(ctx, "bolt", lbl) {
+                Thread {
+                    val (_, msg) = JarvisBridgeExtras.sendRemoteCommand(cmd)
+                    hd.post { bridgeOutput = msg; onRefresh() }
+                }.start()
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(ctx, 2), 0, dp(ctx, 2), 0) })
+        }
+        syncCard.addView(cmdRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(ctx, 8) })
+
+        val shareRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        shareRow.addView(CosmicDeviceUi.softOutlineButton(ctx, "send", "Share Text / File Note") {
+            val et = EditText(ctx).apply { hint = "Note, link, or file label to queue/share" }
+            AlertDialog.Builder(ctx).setTitle("Share with PC / Device").setView(et)
+                .setPositiveButton("Share") { _, _ ->
+                    val txt = et.text.toString().trim()
+                    if (txt.isNotBlank()) {
+                        JarvisBridgeExtras.addFileNote(txt)
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, txt)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try { ctx.startActivity(Intent.createChooser(share, "Share to PC")) } catch (_: Throwable) { }
+                        onRefresh()
+                    }
+                }.setNegativeButton("Cancel", null).show()
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(ctx, 6) })
+        shareRow.addView(CosmicDeviceUi.softOutlineButton(ctx, "trash", "Clear Queue (${JarvisBridgeExtras.fileQueue().size})") {
+            JarvisBridgeExtras.clearFileQueue(); onRefresh()
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        syncCard.addView(shareRow)
+        val fq = JarvisBridgeExtras.fileQueue()
+        if (fq.isNotEmpty()) {
+            syncCard.addView(tv(ctx, "Recent Shared Items:\n" + fq.takeLast(3).joinToString("\n") { "• $it" }, 10f, CosmicTheme.INK_MUTED).apply {
+                setPadding(0, dp(ctx, 6), 0, 0)
+            })
+        }
+        col.addView(syncCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(ctx, 8) })
+
         if (bridgeOutput.isNotBlank()) {
             col.addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL

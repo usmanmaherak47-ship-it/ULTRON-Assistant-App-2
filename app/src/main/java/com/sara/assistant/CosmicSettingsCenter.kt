@@ -340,7 +340,13 @@ object CosmicSettingsCenter {
             SettingsSearchItem("gear", "Diagnostics", "System", "Test APIs & view connection status", "diag", "diagnostics test api health"),
             SettingsSearchItem("sliders", "Advanced Settings", "Hidden", "Models, reconnect, barge-in & reset", "advanced", "advanced coder model reconnect reset data"),
             SettingsSearchItem("mic", "Wake Word", "AI & Voice", "Hey AIRA hands-free phrase", "wakeword", "wake word hey aira"),
-            SettingsSearchItem("shield", "Permissions", "Device", "Microphone, camera, overlay & battery", "perms", "permissions mic camera battery")
+            SettingsSearchItem("shield", "Permissions", "Device", "Microphone, camera, overlay & battery", "perms", "permissions mic camera battery"),
+            SettingsSearchItem("brain", "Proactive Brain", "Jarvis", "Battery care, alerts, reminders & morning briefing", "proactive_brain", "proactive brain jarvis battery morning briefing reminder auto"),
+            SettingsSearchItem("mic", "Always Listening & Focus", "Jarvis", "Offline Hey AIRA & video/call quiet mode", "jarvis_listen", "always listening focus quiet video youtube queued alerts"),
+            SettingsSearchItem("brain", "Learning Memory", "Jarvis", "Learned apps, wake hour, suggestions & habits", "learning_memory", "learning memory habits apps edit delete suggestions"),
+            SettingsSearchItem("shield", "Self Healing", "Jarvis", "Error scan, auto provider fallback & offline queue", "self_healing", "self healing errors fallback offline queue sync"),
+            SettingsSearchItem("lock", "Permission System", "Jarvis", "Auto vs ask rules, approvals & when/what/why log", "jarvis_permissions", "permission system sentinel approval audit log"),
+            SettingsSearchItem("bridge", "PC-Phone Bridge", "Device", "Clipboard sync, notification mirror & remote PC controls", "dev_bridge", "pc phone bridge clipboard mirror remote share")
         )
 
         fun renderGrid() {
@@ -459,6 +465,40 @@ object CosmicSettingsCenter {
             override fun afterTextChanged(s: Editable?) = Unit
         })
         renderGrid()
+
+        // Jarvis Intelligence Quick Access Row (Proactive Brain, Focus & Listen, Learning, Healing, Perms, Bridge)
+        val jarvisBar = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = CosmicTheme.whiteCard(act, 14, 0xFFD0E2FC.toInt(), 0xF8FFFFFF.toInt())
+            setPadding(dp(act, 8), dp(act, 5), dp(act, 8), dp(act, 5))
+            elevation = dp(act, 1).toFloat()
+        }
+        val jItems = listOf(
+            Triple("brain", "Proactive", "proactive_brain"),
+            Triple("mic", "Focus", "jarvis_listen"),
+            Triple("star", "Memory", "learning_memory"),
+            Triple("bolt", "Healing", "self_healing"),
+            Triple("lock", "Perms", "jarvis_permissions"),
+            Triple("bridge", "Bridge", "dev_bridge")
+        )
+        for ((ic, lbl, dest) in jItems) {
+            jarvisBar.addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                minimumHeight = dp(act, 48)
+                background = CosmicTheme.pillChip(act, 0xFFF2F7FF.toInt(), 0xFFCFE0FA.toInt(), 11)
+                setPadding(dp(act, 6), dp(act, 4), dp(act, 6), dp(act, 4))
+                isClickable = true
+                isFocusable = true
+                contentDescription = lbl
+                cosmicPress()
+                addView(IconView(act, ic, 0xFF1A6BFF.toInt()), LinearLayout.LayoutParams(dp(act, 13), dp(act, 13)).apply { marginEnd = dp(act, 4) })
+                addView(tv(act, lbl, 9.8f, CosmicTheme.INK_DARK, true).apply { maxLines = 1 })
+                setOnClickListener { onNavigate(dest) }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(act, 2), 0, dp(act, 2), 0) })
+        }
+        col.addView(jarvisBar, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(act, 7) })
 
         // Bottom Update Bar
         val updBar = LinearLayout(act).apply {

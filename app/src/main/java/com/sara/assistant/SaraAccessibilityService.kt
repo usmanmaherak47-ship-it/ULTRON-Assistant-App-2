@@ -70,7 +70,14 @@ class SaraAccessibilityService : AccessibilityService() {
         inst = this
         try { cursor = AiraCursorOverlay(this) } catch (_: Throwable) { }
     }
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+        if (e?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = e.packageName?.toString().orEmpty()
+            if (pkg.isNotBlank()) {
+                try { ProactiveBrain.onForegroundAppChanged(applicationContext, pkg) } catch (_: Throwable) { }
+            }
+        }
+    }
     override fun onInterrupt() {}
     override fun onDestroy() {
         try { cursor?.destroy() } catch (_: Throwable) { }
