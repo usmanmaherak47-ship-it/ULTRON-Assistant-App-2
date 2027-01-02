@@ -17,6 +17,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
@@ -181,22 +182,22 @@ object CosmicShell {
 
     private val navEntries = listOf(
         NavEntry("home", "Dashboard", "home"),
-        NavEntry("mic", "AI & Voice", "hub_ai", setOf("hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules")),
+        NavEntry("mic", "AI & Voice", "hub_ai", setOf("hub_ai", "chat", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules")),
         NavEntry("monitor", "Workspace", "hub_workspace", setOf("hub_workspace", "docs", "browser_agent", "code_studio", "termux", "ocr", "setupguides")),
         NavEntry("link", "Connectors", "connections", setOf("connections", "conn_youtube", "conn_tiktok", "conn_facebook", "conn_instagram", "conn_google")),
-        NavEntry("phone", "Device", "set_phone", setOf("set_phone", "perms", "set_priv", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "unlock")),
-        NavEntry("cube", "Studio", "sites", setOf("sites", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector", "studio_web", "routines")),
-        NavEntry("gear", "Settings", "settings", setOf("settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about", "advanced", "proactive_brain", "jarvis_listen", "learning_memory", "self_healing", "jarvis_permissions"))
+        NavEntry("phone", "Device", "set_phone", setOf("set_phone", "diag", "perms", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "unlock")),
+        NavEntry("cube", "Studio", "sites", setOf("sites", "tasks", "taskview", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector", "studio_web", "routines")),
+        NavEntry("gear", "Settings", "settings", setOf("settings", "set_ai", "set_agent", "agent", "set_char", "set_look", "set_phone_msg", "set_priv", "privacy", "about", "advanced", "proactive_brain", "jarvis_listen", "learning_memory", "self_healing", "jarvis_permissions"))
     )
 
     fun isCosmicRoute(route: String): Boolean =
         route in setOf(
-            "hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules",
+            "hub_ai", "chat", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules",
             "hub_workspace", "docs", "browser_agent", "code_studio", "termux", "ocr", "setupguides",
             "connections", "conn_youtube", "conn_tiktok", "conn_facebook", "conn_instagram", "conn_google",
-            "set_phone", "perms", "set_priv", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "unlock",
-            "sites", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector",
-            "settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about",
+            "set_phone", "diag", "perms", "set_priv", "privacy", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "unlock",
+            "sites", "tasks", "taskview", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector",
+            "settings", "set_ai", "set_agent", "agent", "set_char", "set_look", "set_phone_msg", "about", "profile",
             "proactive_brain", "jarvis_listen", "learning_memory", "self_healing", "jarvis_permissions"
         )
 
@@ -773,7 +774,28 @@ class CosmicBrowserPanel(
         toolRow.addView(toolBtn("chev", "Forward") { val w = web; if (w != null && w.canGoForward()) w.goForward() }, LinearLayout.LayoutParams(0, dp(26), 1f).apply { marginEnd = dp(3) })
         toolRow.addView(toolBtn("refresh", "Reload") { ensureWeb().reload() }, LinearLayout.LayoutParams(0, dp(26), 1f).apply { marginEnd = dp(3) })
         toolRow.addView(toolBtn("home", "Home") { ensureWeb().loadUrl(WebAgent.HOME) }, LinearLayout.LayoutParams(0, dp(26), 1f).apply { marginEnd = dp(3) })
+        val modeBtn = TextView(act).apply {
+            text = if (WebAgent.desktopMode) "D" else "M"
+            textSize = 9.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(CosmicTheme.ROYAL_BLUE)
+            background = CosmicTheme.whiteCard(act, 8, 0xFFD2E2FA.toInt(), 0xFFEEF5FF.toInt())
+            contentDescription = "Switch Mobile or Desktop site view"
+            setOnClickListener {
+                ensureWeb()
+                val desk = WebAgent.toggleDesktopMode()
+                text = if (desk) "D" else "M"
+                Toast.makeText(act, if (desk) "Desktop view" else "Mobile view", Toast.LENGTH_SHORT).show()
+            }
+        }
+        toolRow.addView(modeBtn, LinearLayout.LayoutParams(0, dp(26), 1f).apply { marginEnd = dp(3) })
         toolRow.addView(toolBtn("star", "Bookmarks") { bookmarks() }, LinearLayout.LayoutParams(0, dp(26), 1f).apply { marginEnd = dp(3) })
+        toolRow.addView(toolBtn("globe", "Open in real browser") {
+            val u = web?.url?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: WebAgent.HOME
+            try { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (_: Throwable) { Toast.makeText(act, "External browser open nahi hua", Toast.LENGTH_SHORT).show() }
+        }, LinearLayout.LayoutParams(0, dp(26), 1f).apply { marginEnd = dp(3) })
         toolRow.addView(toolBtn("download", "Downloads") { openDownloads() }, LinearLayout.LayoutParams(0, dp(26), 1f).apply { marginEnd = dp(3) })
         toolRow.addView(toolBtn("monitor", "Toggle Fullscreen", primary = true) { ensureWeb(); toggleExpand() }, LinearLayout.LayoutParams(0, dp(26), 1f))
         addView(toolRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })

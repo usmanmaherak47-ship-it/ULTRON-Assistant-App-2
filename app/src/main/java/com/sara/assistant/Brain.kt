@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import okhttp3.MediaType.Companion.toMediaType
@@ -61,13 +63,13 @@ object Brain : GeminiLive.Callback {
             .retryOnConnectionFailure(true)
             .build()
     }
-    private var pending: String? = null
+    private val pendingTexts = ArrayList<String>()
     @Volatile private var pendingImage: ByteArray? = null
     private var chat = -1
     private var curU: Msg? = null
     private var curS: Msg? = null
 
-    // reconnect / session resume / khud se baat
+    // reconnect / session resume / network recovery
     private var wantOn = false
     private var reconn = false
     private var retries = 0
@@ -76,6 +78,55 @@ object Brain : GeminiLive.Callback {
     private var lastAct = System.currentTimeMillis()
     private var nudges = 0
     private var nextGap = 70_000L
+    private var netCbRegistered = false
+    private val reconnRunnable = Runnable {
+        if (wantOn && gl == null && !connecting && ::app.isInitialized) {
+            val e = start(app, micWanted)
+            if (e != null) { stop(); ui?.status(e) }
+        }
+    }
+    private val netCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            main.post {
+                if (wantOn && gl == null && !connecting && reconn && ::app.isInitialized) {
+                    logd("network restored -> instant reconnect")
+                    main.removeCallbacks(reconnRunnable)
+                    val e = start(app, micWanted)
+                    if (e != null) { stop(); ui?.status(e) }
+                }
+            }
+        }
+    }
+    private fun registerNetWatch() {
+        if (netCbRegistered || !::app.isInitialized) return
+        try {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.registerDefaultNetworkCallback(netCallback)
+            netCbRegistered = true
+        } catch (_: Throwable) { }
+    }
+    private fun unregisterNetWatch() {
+        if (!netCbRegistered || !::app.isInitialized) return
+        try {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.unregisterNetworkCallback(netCallback)
+        } catch (_: Throwable) { }
+        netCbRegistered = false
+    }
+    private fun queuePendingText(t: String) {
+        synchronized(pendingTexts) {
+            pendingTexts.add(t)
+            while (pendingTexts.size > 10) pendingTexts.removeAt(0)
+        }
+    }
+    private fun retryDelayMs(attempt: Int): Long = when (attempt) {
+        1 -> 500L
+        2 -> 1000L
+        3 -> 1500L
+        4 -> 2500L
+        5 -> 3500L
+        else -> 4000L
+    }
     private val ticker = object : Runnable {
         override fun run() {
             try { tickNudge() } catch (_: Exception) { }
@@ -257,6 +308,7 @@ $studioSummary"""
         if (gl != null) { if (mic && ready) startRec(); return null }
         Privacy.log("mic", "voice session shuru")
         wantOn = true
+        registerNetWatch()
         if (!reconn) {
             try { app.startForegroundService(Intent(app, SaraService::class.java)) } catch (e: Exception) { logd("service start nahi hui: ${e.message}") }
         }
@@ -294,11 +346,11 @@ $studioSummary"""
         return null
     }
 
-    /** Session band, service chalu rehti hai (reconnect ke liye). */
-    private fun drop() {
+    /** Session band, service & ongoing audio/tasks chalu rehti hain (seamless reconnect ke liye). */
+    private fun drop(flushAudio: Boolean = false) {
         main.removeCallbacks(ticker)
         stopRec()
-        _player?.flush()
+        if (flushAudio) _player?.flush()
         val g = gl; gl = null; g?.close()
         ready = false
     }
@@ -315,10 +367,13 @@ $studioSummary"""
     fun stop() {
         try { saveSession() } catch (_: Exception) { }
         if (wantOn) Privacy.log("mic", "voice session band")
+        main.removeCallbacks(reconnRunnable)
+        unregisterNetWatch()
         wantOn = false; reconn = false; retries = 0; resumeHandle = null; extrasOn = true
-        drop()
+        drop(flushAudio = true)
         micWanted = false
-        pending = null
+        synchronized(pendingTexts) { pendingTexts.clear() }
+        pendingImage = null
         try { Store.put("lastEnd", System.currentTimeMillis().toString()) } catch (_: Exception) { }
         if (::app.isInitialized) {
             try { app.stopService(Intent(app, SaraService::class.java)) } catch (_: Exception) { }
@@ -349,10 +404,17 @@ $studioSummary"""
         if (provider == "OpenRouter" || (provider == "Auto (OpenRouter if key is saved)" && Store.s("or_key").isNotBlank())) {
             return sendOpenRouterText(ctx, clean)
         }
+        if (reconn && retries >= 3 && Llm.hasAnyKey()) {
+            return sendAgentText(ctx, clean)
+        }
         if (gl == null) { val e = start(ctx, false); if (e != null) return e }
         val m = Msg("u", clean); msgs.add(m); persist(m); ContextEngine.recordTurn("user", clean); curU = null; curS = null
         nudges = 0; touch()
-        if (ready) gl?.sendText(clean) else pending = clean
+        if (ready && gl?.sendText(clean) == true) {
+            // sent cleanly over live socket
+        } else {
+            queuePendingText(clean)
+        }
         ui?.changed()
         return null
     }
@@ -570,13 +632,24 @@ ${try { ProStudioStore.activePluginsPrompt() } catch (_: Throwable) { "" }}"""
     override fun onToolCall(id: String, name: String, args: JSONObject) {
         main.post { touch(); ui?.status("Kaam: $name") }
         logd("tool $name")
-        val g = gl
         worker.execute {
             try {
-                Actions.run(app, name, args) { r -> g?.sendToolResponse(id, name, r) }
+                Actions.run(app, name, args) { r ->
+                    val target = gl
+                    val sent = target?.sendToolResponse(id, name, r) == true
+                    if (!sent && wantOn) {
+                        logd("tool $name result queued across reconnect")
+                        queuePendingText("[Completed tool '$name' result]: ${r.take(1500)}")
+                    }
+                }
             } catch (e: Throwable) {
                 logd("tool error $name: ${e.message}")
-                g?.sendToolResponse(id, name, "error: ${e.message ?: e.javaClass.simpleName}")
+                val errTxt = "error: ${e.message ?: e.javaClass.simpleName}"
+                val target = gl
+                val sent = target?.sendToolResponse(id, name, errTxt) == true
+                if (!sent && wantOn) {
+                    queuePendingText("[Tool '$name' error]: ${errTxt.take(400)}")
+                }
             }
         }
     }
@@ -586,9 +659,15 @@ ${try { ProStudioStore.activePluginsPrompt() } catch (_: Throwable) { "" }}"""
     override fun onState(s: String) { main.post {
         logd(s)
         if (s == "ready") {
+            main.removeCallbacks(reconnRunnable)
             ready = true; retries = 0; reconn = false
             if (micWanted) startRec()
-            pending?.let { gl?.sendText(it); pending = null }
+            val toSend = synchronized(pendingTexts) {
+                ArrayList(pendingTexts).also { pendingTexts.clear() }
+            }
+            for (pt in toSend) {
+                if (gl?.sendText(pt) != true) queuePendingText(pt)
+            }
             pendingImage?.let { gl?.sendImage(it); gl?.sendText("Is tasveer ko Urdu mein detail se samjhao; visible text bhi parho."); pendingImage = null }
             Store.clearIncoming()   // purani koi bhi jama ki hui notification mita do, session shuru par kuch nahi sunana
             touch()
@@ -596,29 +675,28 @@ ${try { ProStudioStore.activePluginsPrompt() } catch (_: Throwable) { "" }}"""
         } else if ((s.startsWith("error") || s.startsWith("closed")) && gl != null) {
             val wasReady = ready
             val mic = micWanted
+            val fatalAuth = s.contains("401") || s.contains("403") || s.contains("API key", true) || s.contains("UNAUTHENTICATED", true)
             if (!wasReady) {
                 resumeHandle = null
                 if (s.contains("404")) Store.put("modelOkAt", "0")
                 // server ko extra setup fields pasand nahi aaye to unke baghair dobara try
                 if (extrasOn && (s.contains("400") || s.contains("format", true))) {
                     extrasOn = false; reconn = true
-                    drop()
+                    drop(flushAudio = false)
                     main.post { if (wantOn && gl == null) start(app, mic) }
                     return@post
                 }
             }
-            val retry = wantOn && (wasReady || reconn) && retries < 4 && Store.b("reconnect", true)
-            drop()
+            val retry = wantOn && !fatalAuth && retries < 20 && Store.b("reconnect", true)
+            // Keep buffered speech playing and ongoing tasks alive on brief internet drops!
+            drop(flushAudio = false)
             if (retry) {
                 retries++
                 reconn = true
-                ui?.state(); ui?.status("Dobara connect ho raha hoon...")
-                main.postDelayed({
-                    if (wantOn && gl == null && !connecting) {
-                        val e = start(app, mic)
-                        if (e != null) { stop(); ui?.status(e) }
-                    }
-                }, 1500L * retries)
+                val delayMs = retryDelayMs(retries)
+                ui?.state(); ui?.status("Signal kamzor — reconnect kar rahi hoon ($retries)...")
+                main.removeCallbacks(reconnRunnable)
+                main.postDelayed(reconnRunnable, delayMs)
             } else {
                 stop(); ui?.status(s.removePrefix("error: ").removePrefix("closed ").take(160))
             }

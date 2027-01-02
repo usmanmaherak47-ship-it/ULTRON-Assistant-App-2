@@ -439,7 +439,7 @@ class MainActivity : Activity(), Brain.UI {
         }
         try { Thread { SelfHealingEngine.flushOfflineQueue(applicationContext) }.start() } catch (_: Throwable) { }
         applyImmersiveMode()
-        if (cur in setOf("perms", "settings", "set_ai", "set_agent", "set_char", "set_look", "set_phone_msg", "about", "wa", "termux", "unlock", "set_phone", "set_priv", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "tasks", "taskview", "syscontrols", "calls", "quickhub", "setupguides", "hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules", "sites", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector", "proactive_brain", "jarvis_listen", "learning_memory", "self_healing", "jarvis_permissions")) render(false)
+        if (cur in setOf("perms", "settings", "set_ai", "set_agent", "agent", "set_char", "set_look", "set_phone_msg", "about", "profile", "wa", "termux", "unlock", "set_phone", "set_priv", "privacy", "diag", "dev_accessibility", "dev_facelock", "dev_vision", "dev_bridge", "dev_smarthome", "tasks", "taskview", "syscontrols", "calls", "quickhub", "setupguides", "hub_ai", "chat", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules", "sites", "playground", "promptstudio", "studio_automation", "studio_logs", "appinspector", "proactive_brain", "jarvis_listen", "learning_memory", "self_healing", "jarvis_permissions")) render(false)
     }
 
     override fun onPause() {
@@ -810,17 +810,30 @@ class MainActivity : Activity(), Brain.UI {
                 FrameLayout.LayoutParams(-1, -1)
             )
         } else {
-            val isSubSet = SettingsObsidian.isSettingsRoute(cur)
-            if (isSubSet) root.background = SettingsObsidian.obsidianBg()
-            else root.addView(AmbientView(this), FrameLayout.LayoutParams(-1, -1))
-            val col = lin().apply { fitsSystemWindows = false; clipToPadding = false }
-            if (!landscapeUi() && !isSubSet) col.addView(header())
-            col.addView(titleBar())
-            col.addView(screen(), LinearLayout.LayoutParams(-1, 0, 1f))
-            root.addView(col, FrameLayout.LayoutParams(-1, -1))
-        }
-        if (Store.b("edgeglow", true) && !SaraService.glowActive && cur != "home" && !CosmicShell.isCosmicRoute(cur)) {
-            root.addView(EdgeGlowView(this), FrameLayout.LayoutParams(-1, -1))
+            // Render all remaining secondary screens inside the 3-zone Galaxy + Clean Frost-White panel
+            Th.dark = false
+            root.background = CosmicTheme.cosmicBg()
+            val inner = CosmicSystemScreens.wrapLegacyInFrost(
+                act = this,
+                title = titleOf(cur),
+                content = screen(),
+                onBack = { back() }
+            )
+            root.addView(
+                CosmicShell.build(
+                    ctx = this,
+                    curRoute = cur,
+                    versionName = ver(),
+                    centerContent = inner,
+                    onNavigate = { dest ->
+                        when (dest) {
+                            "home", "hub_ai", "hub_workspace", "connections", "set_phone", "sites", "settings" -> tab(dest)
+                            else -> go(dest)
+                        }
+                    }
+                ),
+                FrameLayout.LayoutParams(-1, -1)
+            )
         }
         return root
     }
@@ -862,10 +875,34 @@ class MainActivity : Activity(), Brain.UI {
 
     private fun screen(): View = when (cur) {
         "home" -> CosmicDashboardArtView(this) { dashboardAction(it) }.also { cosmicArtView = it }
-        "chat" -> chat()
+        "chat" -> {
+            val (view, refs) = CosmicCoreScreens.buildAiChat(
+                act = this,
+                assistantName = name(),
+                onSendText = { txt -> sendChat(txt) },
+                onStartVoice = { power(); render(false) },
+                onAttach = { go("ocr") },
+                onSpeak = { txt -> Translator.speak(this, txt, Store.s("lang", "Urdu")) },
+                onNavigate = { dest -> go(dest) }
+            )
+            chatBox = refs.first
+            chatScroll = refs.second
+            view
+        }
         "features" -> features()
         "explore" -> explore()
-        "profile" -> profile()
+        "profile" -> CosmicSystemScreens.buildProfile(
+            act = this,
+            assistantName = name(),
+            versionName = ver(),
+            onEditProfile = { editProfile() },
+            onNavigate = { dest -> go(dest) },
+            onResetApp = {
+                confirm("Saari memory, chats aur settings mit jayengi. Pakka?") {
+                    Brain.stop(); Store.resetAll(); stack.clear(); cur = "home"; render()
+                }
+            }
+        )
         "memory" -> memory()
         "display" -> display()
         "settings" -> settingsScreen()
@@ -879,7 +916,12 @@ class MainActivity : Activity(), Brain.UI {
         "interaction" -> interaction()
         "general" -> general()
         "chatpref" -> chatPref()
-        "privacy" -> privacy()
+        "privacy" -> CosmicDeviceSecurity.buildPrivacyDashboard(
+            ctx = this,
+            onBack = { back() },
+            onOpenActivityLog = { go("privlog") },
+            onRefresh = { render(false) }
+        )
         "perms" -> CosmicDeviceCenter.buildPermissions(
             ctx = this,
             onBack = { back() },
@@ -915,13 +957,49 @@ class MainActivity : Activity(), Brain.UI {
         "mood" -> moodScreen()
         "wa" -> waScreen()
         "advanced" -> advanced()
-        "diag" -> diagScreen()
+        "diag" -> CosmicSystemScreens.buildDiagnostics(
+            act = this,
+            hasMic = hasMic(),
+            listenerOn = listenerOn(),
+            onAskPerms = { askPerms() },
+            onTestAllApis = { testAllApisDirect() },
+            onTestGeminiLive = {
+                val key = Store.s("key").trim()
+                if (key.isEmpty()) keyDialog()
+                else {
+                    val wait = AlertDialog.Builder(this).setTitle("ULTRON Live Test")
+                        .setMessage("Gemini Live model check ho raha hai…")
+                        .setNegativeButton("Close", null).create()
+                    wait.show()
+                    Thread {
+                        val result = try { checkGeminiFull(key) } catch (e: Exception) { networkError(e) }
+                        hd.post {
+                            if (!isFinishing) {
+                                wait.dismiss()
+                                AlertDialog.Builder(this).setTitle("Gemini Live Result")
+                                    .setMessage(result).setPositiveButton("OK", null).show()
+                            }
+                        }
+                    }.start()
+                }
+            },
+            onRefresh = { render(false) }
+        )
         "activity" -> activityScreen()
         "mind" -> mindScreen()
         "projmem" -> projMemScreen()
         "openrouter" -> openRouterScreen()
-        "tasks" -> tasksScreen()
-        "agent" -> agentScreen()
+        "tasks" -> CosmicCoreScreens.buildAutoTasks(
+            act = this,
+            onOpenTaskView = { id -> taskViewId = id; go("taskview") },
+            onStartVoice = { power() },
+            onRefresh = { render(false) }
+        )
+        "agent" -> CosmicCoreScreens.buildAgentCommandCenter(
+            act = this,
+            onNavigate = { dest -> go(dest) },
+            onRefresh = { render(false) }
+        )
         "hub_ai" -> CosmicAiVoiceCenter.buildMain(
             ctx = this,
             onNavigate = { dest -> go(dest) },
@@ -1319,13 +1397,13 @@ class MainActivity : Activity(), Brain.UI {
 
     private fun refreshChat() {
         val b = chatBox ?: return
-        b.removeAllViews()
-        if (Brain.msgs.isEmpty()) bubble(b, false, "Hello! I'm ${name()}. Bolo, kya karna hai?")
-        else {
-            val visible = if (landscapeUi()) Brain.msgs.takeLast(3) else Brain.msgs
-            for (m in visible) bubble(b, m.r == "u", if (landscapeUi()) m.t.take(260) else m.t)
-        }
-        chatScroll?.post { chatScroll?.fullScroll(View.FOCUS_DOWN) }
+        CosmicCoreScreens.populateChatBubbles(
+            ctx = this,
+            box = b,
+            scroll = chatScroll,
+            assistantName = name(),
+            onSpeak = { txt -> Translator.speak(this, txt, Store.s("lang", "Urdu")) }
+        )
     }
 
     // ---------------- generic rows ----------------
@@ -1351,7 +1429,7 @@ class MainActivity : Activity(), Brain.UI {
             val to = minOf(rows.size, from + pageSize)
             for (index in from until to) {
                 val r = rows[index]
-                val isObsidian = SettingsObsidian.isSettingsRoute(cur)
+                val isObsidian = false
                 val card = lin(false).apply {
                     background = if (isObsidian) SettingsObsidian.cardBg(radiusPx = dp(14).toFloat()) else glass(12)
                     gravity = Gravity.CENTER_VERTICAL

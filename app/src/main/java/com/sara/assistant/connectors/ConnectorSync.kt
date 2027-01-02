@@ -5,24 +5,30 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -733,10 +739,21 @@ object ConnectorSyncEngine {
         fun dp(v: Int) = (v * d).toInt()
         fun toast(s: String) = Toast.makeText(act, s, Toast.LENGTH_SHORT).show()
 
-        val dlg = Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val dlg = Dialog(act, android.R.style.Theme_Light_NoTitleBar_Fullscreen)
         var finished = false
         var webRef: WebView? = null
         var redirectedToStudio = false
+        var desktopMode = false
+        var lastUrl = WebSessionChecker.loginUrl(providerKey)
+
+        fun openExternalBrowser(url: String) {
+            val safe = if (url.startsWith("http://") || url.startsWith("https://")) url else WebSessionChecker.loginUrl(providerKey)
+            try {
+                act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safe)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Throwable) {
+                toast("Browser app open nahi ho saki")
+            }
+        }
 
         fun promptLabelIfMissing(after: () -> Unit) {
             if (WebSessionChecker.savedAccountName(providerKey).isNotBlank()) {
@@ -754,7 +771,7 @@ object ConnectorSyncEngine {
                 setSingleLine(true)
             }
             AlertDialog.Builder(act)
-                .setTitle("✓ Connected to ULTRON")
+                .setTitle("Connected to ULTRON")
                 .setMessage("$title is now connected to ULTRON. Confirm display name (optional):")
                 .setView(et)
                 .setPositiveButton("Save") { _, _ ->
@@ -778,7 +795,7 @@ object ConnectorSyncEngine {
                     try { webRef?.destroy() } catch (_: Throwable) { }
                     try { dlg.dismiss() } catch (_: Throwable) { }
                     val saved = WebSessionChecker.savedAccountName(providerKey)
-                    toast(if (saved.isNotBlank()) "✓ Connected to ULTRON • $saved" else "✓ $title connected to ULTRON!")
+                    toast(if (saved.isNotBlank()) "Connected to ULTRON - $saved" else "$title connected to ULTRON")
                     if (promptIfBlank && saved.isBlank()) promptLabelIfMissing { onConnected() }
                     else onConnected()
                 }
@@ -795,79 +812,181 @@ object ConnectorSyncEngine {
 
         val shell = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = CosmicTheme.cosmicBg()
+            setBackgroundColor(0xFFF6F9FF.toInt())
         }
 
+        // Single sleek compact Clean Frost-White top bar (maximizes full website vertical viewport!)
         val topBar = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = CosmicTheme.frostPanel(act, 0)
-            setPadding(dp(8), dp(6), dp(10), dp(6))
+            setPadding(dp(4), dp(2), dp(6), dp(2))
+            elevation = dp(3).toFloat()
         }
 
-        val closeBtn = TextView(act).apply {
-            text = "✕"
-            textSize = 16f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(CosmicTheme.INK_DARK)
-            gravity = Gravity.CENTER
+        val closeBtn = FrameLayout(act).apply {
             minimumWidth = dp(48)
             minimumHeight = dp(48)
-            contentDescription = "Close $title login portal"
+            contentDescription = "Close $title portal"
             setOnClickListener {
                 finished = true
                 try { webRef?.destroy() } catch (_: Throwable) { }
                 dlg.dismiss()
             }
+            addView(TextView(act).apply {
+                text = "✕"
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(CosmicTheme.INK_DARK)
+                gravity = Gravity.CENTER
+            }, FrameLayout.LayoutParams(-1, -1))
         }.cosmicPress()
         topBar.addView(closeBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
 
+        val backNavBtn = FrameLayout(act).apply {
+            minimumWidth = dp(48)
+            minimumHeight = dp(48)
+            contentDescription = "Back"
+            setOnClickListener {
+                val wv = webRef
+                if (wv != null && wv.canGoBack()) wv.goBack()
+                else {
+                    finished = true
+                    try { wv?.destroy() } catch (_: Throwable) { }
+                    dlg.dismiss()
+                }
+            }
+            addView(IconView(act, "back", CosmicTheme.INK_DARK), FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+        }.cosmicPress()
+        topBar.addView(backNavBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
+
         val titleCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         titleCol.addView(TextView(act).apply {
-            text = "Connect $title to ULTRON"
-            textSize = 14.5f
+            text = "Connect $title in ULTRON"
+            textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(CosmicTheme.INK_DARK)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
         val subStatus = TextView(act).apply {
-            text = "Loading in-app portal..."
-            textSize = 10.5f
+            text = "In-app portal - Loading..."
+            textSize = 10f
             setTextColor(CosmicTheme.INK_MUTED)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         titleCol.addView(subStatus)
-        topBar.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
+        topBar.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(2); marginEnd = dp(4) })
+
+        // Right-side compact scrollable actions so nothing clips on narrow phones
+        val actionsScroll = HorizontalScrollView(act).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        val actionsRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val reloadBtn = FrameLayout(act).apply {
+            minimumWidth = dp(48)
+            minimumHeight = dp(48)
+            contentDescription = "Reload page"
+            setOnClickListener { webRef?.reload() }
+            addView(IconView(act, "refresh", CosmicTheme.ROYAL_BLUE), FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+        }.cosmicPress()
+        actionsRow.addView(reloadBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
+
+        val modeLabel = TextView(act).apply {
+            text = "Mobile"
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(CosmicTheme.INK_DARK)
+        }
+        val modeToggle = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            contentDescription = "Switch Mobile or Desktop view"
+            background = CosmicTheme.whiteCard(act, 10, 0xFFCFE0FA.toInt(), Color.WHITE)
+            setOnClickListener {
+                desktopMode = !desktopMode
+                modeLabel.text = if (desktopMode) "Desktop" else "Mobile"
+                webRef?.let { wv ->
+                    try {
+                        wv.settings.userAgentString = if (desktopMode) {
+                            WebSessionChecker.studioUserAgent()
+                        } else {
+                            WebSessionChecker.userAgent()
+                        }
+                        wv.settings.useWideViewPort = true
+                        wv.settings.loadWithOverviewMode = true
+                        wv.setInitialScale(0)
+                        wv.reload()
+                    } catch (_: Throwable) { }
+                }
+            }
+            addView(IconView(act, "monitor", CosmicTheme.ROYAL_BLUE), LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(4) })
+            addView(modeLabel)
+        }.cosmicPress()
+        actionsRow.addView(modeToggle, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(5) })
+
+        val realBrowserBtn = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            contentDescription = "Open real website in external browser"
+            background = CosmicTheme.whiteCard(act, 10, 0xFFCFE0FA.toInt(), 0xFFEEF5FF.toInt())
+            setOnClickListener {
+                openExternalBrowser(webRef?.url ?: lastUrl)
+            }
+            addView(IconView(act, "globe", CosmicTheme.ROYAL_BLUE), LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(4) })
+            addView(TextView(act).apply {
+                text = "Real Site"
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(CosmicTheme.ROYAL_BLUE)
+            })
+        }.cosmicPress()
+        actionsRow.addView(realBrowserBtn, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(5) })
 
         val studioJump = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             minimumHeight = dp(48)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = CosmicTheme.whiteCard(act, 11, CosmicTheme.CARD_STROKE, Color.WHITE)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            background = CosmicTheme.whiteCard(act, 10, CosmicTheme.CARD_STROKE, Color.WHITE)
             contentDescription = "Open $studioLabel"
-            setOnClickListener { webRef?.loadUrl(WebSessionChecker.studioUrl(providerKey)) }
-            addView(IconView(act, "globe", CosmicTheme.ROYAL_BLUE), LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(4) })
+            setOnClickListener {
+                desktopMode = providerKey in setOf("youtube", "facebook", "tiktok")
+                modeLabel.text = if (desktopMode) "Desktop" else "Mobile"
+                webRef?.let { wv ->
+                    try {
+                        wv.settings.userAgentString = if (desktopMode) WebSessionChecker.studioUserAgent() else WebSessionChecker.userAgent()
+                    } catch (_: Throwable) { }
+                    wv.loadUrl(WebSessionChecker.studioUrl(providerKey))
+                }
+            }
             addView(TextView(act).apply {
                 text = studioLabel
-                textSize = 11f
+                textSize = 10.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(CosmicTheme.INK_DARK)
             })
         }.cosmicPress()
-        topBar.addView(studioJump, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+        actionsRow.addView(studioJump, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(5) })
 
         val confirmBtn = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             minimumHeight = dp(48)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(11), dp(4), dp(11), dp(4))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(0xFF16A34A.toInt(), 0xFF0D9488.toInt())
-            ).apply { cornerRadius = dp(11).toFloat() }
+            ).apply { cornerRadius = dp(10).toFloat() }
             contentDescription = "Confirm Connected to ULTRON"
             setOnClickListener {
                 try { CookieManager.getInstance().flush() } catch (_: Throwable) { }
@@ -880,31 +999,19 @@ object ConnectorSyncEngine {
                     toast("Pehle website par sign in karein, phir Connected dabayein")
                 }
             }
-            addView(IconView(act, "check", Color.WHITE), LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(4) })
+            addView(IconView(act, "check", Color.WHITE), LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(4) })
             addView(TextView(act).apply {
                 text = "Connected"
-                textSize = 11.5f
+                textSize = 10.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
             })
         }.cosmicPress()
-        topBar.addView(confirmBtn, LinearLayout.LayoutParams(-2, -2))
-        shell.addView(topBar, LinearLayout.LayoutParams(-1, -2))
+        actionsRow.addView(confirmBtn, LinearLayout.LayoutParams(-2, dp(36)))
 
-        val infoStrip = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xFF0E296B.toInt())
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-        }
-        infoStrip.addView(IconView(act, "link", 0xFF42E8FF.toInt()), LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(6) })
-        infoStrip.addView(TextView(act).apply {
-            text = "Connecting to ULTRON • Account website yahin open hai (external app blocked) — followers & stats auto-sync honge"
-            textSize = 10.5f
-            setTextColor(0xFFEAF3FF.toInt())
-            maxLines = 2
-        })
-        shell.addView(infoStrip, LinearLayout.LayoutParams(-1, -2))
+        actionsScroll.addView(actionsRow)
+        topBar.addView(actionsScroll, LinearLayout.LayoutParams(-2, -2))
+        shell.addView(topBar, LinearLayout.LayoutParams(-1, -2))
 
         val bar = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -912,7 +1019,53 @@ object ConnectorSyncEngine {
         }
         shell.addView(bar, LinearLayout.LayoutParams(-1, dp(3)))
 
+        val errorCard = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setBackgroundColor(0xFFF6F9FF.toInt())
+            setPadding(dp(24), dp(20), dp(24), dp(20))
+        }
+        val errMsg = TextView(act).apply {
+            text = "Website load nahi hui. Internet check karein ya Real Site par kholein."
+            textSize = 13f
+            setTextColor(CosmicTheme.INK_DARK)
+            gravity = Gravity.CENTER
+        }
+        errorCard.addView(errMsg, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(12) })
+        val errBtns = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        errBtns.addView(TextView(act).apply {
+            text = "Retry"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            background = CosmicTheme.blueButton(act, 10)
+            setOnClickListener {
+                errorCard.visibility = View.GONE
+                webRef?.visibility = View.VISIBLE
+                webRef?.loadUrl(lastUrl)
+            }
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(10) })
+        errBtns.addView(TextView(act).apply {
+            text = "Open Real Browser"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(CosmicTheme.ROYAL_BLUE)
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            background = CosmicTheme.whiteCard(act, 10, 0xFFCFE0FA.toInt(), Color.WHITE)
+            setOnClickListener { openExternalBrowser(lastUrl) }
+        })
+        errorCard.addView(errBtns)
+
         val w = WebView(act).apply {
+            setBackgroundColor(Color.WHITE)
+            isVerticalScrollBarEnabled = true
+            isHorizontalScrollBarEnabled = true
             val s = settings
             s.javaScriptEnabled = true
             s.domStorageEnabled = true
@@ -922,16 +1075,16 @@ object ConnectorSyncEngine {
             s.setSupportZoom(true)
             s.builtInZoomControls = true
             s.displayZoomControls = false
-            s.javaScriptCanOpenWindowsAutomatically = false
-            s.setSupportMultipleWindows(false)
+            s.textZoom = 100
+            s.javaScriptCanOpenWindowsAutomatically = true
+            s.setSupportMultipleWindows(true)
             s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            try {
-                s.userAgentString = if (providerKey in setOf("youtube", "facebook", "tiktok")) {
-                    WebSessionChecker.studioUserAgent()
-                } else {
-                    WebSessionChecker.userAgent()
-                }
-            } catch (_: Throwable) { }
+            if (Build.VERSION.SDK_INT >= 33) {
+                try { s.isAlgorithmicDarkeningAllowed = false } catch (_: Throwable) { }
+            }
+            // Start login pages in clean Mobile UA so the full sign-in form fits cleanly without clipping!
+            try { s.userAgentString = WebSessionChecker.userAgent() } catch (_: Throwable) { }
+            setInitialScale(0)
             val self = this
             try {
                 CookieManager.getInstance().apply {
@@ -944,6 +1097,32 @@ object ConnectorSyncEngine {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     bar.progress = newProgress
                     bar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                }
+
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: Message?
+                ): Boolean {
+                    // Redirect OAuth/login popups cleanly into the SAME WebView so they never fail silently
+                    val popupWeb = WebView(act).apply {
+                        settings.javaScriptEnabled = true
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(pv: WebView?, req: WebResourceRequest?): Boolean {
+                                val pu = req?.url?.toString().orEmpty()
+                                if (pu.startsWith("http://") || pu.startsWith("https://")) {
+                                    self.loadUrl(pu)
+                                }
+                                try { pv?.destroy() } catch (_: Throwable) { }
+                                return true
+                            }
+                        }
+                    }
+                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    transport.webView = popupWeb
+                    resultMsg.sendToTarget()
+                    return true
                 }
             }
 
@@ -959,15 +1138,29 @@ object ConnectorSyncEngine {
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     bar.visibility = View.VISIBLE
+                    errorCard.visibility = View.GONE
+                    visibility = View.VISIBLE
                     if (!url.isNullOrBlank()) {
-                        subStatus.text = try { Uri.parse(url).host ?: url } catch (_: Throwable) { url }
+                        lastUrl = url
+                        val host = try { Uri.parse(url).host ?: url } catch (_: Throwable) { url }
+                        subStatus.text = "$host • In-app portal"
                     }
+                }
+
+                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                    if (request?.isForMainFrame != true) return
+                    val desc = error?.description?.toString().orEmpty()
+                    errMsg.text = "Website load nahi hui ($desc).\nRetry dabayein ya Real Site par kholein."
+                    errorCard.visibility = View.VISIBLE
+                    visibility = View.GONE
+                    bar.visibility = View.GONE
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     bar.visibility = View.GONE
                     try { CookieManager.getInstance().flush() } catch (_: Throwable) { }
                     val curUrl = url.orEmpty()
+                    if (curUrl.isNotBlank()) lastUrl = curUrl
                     view?.evaluateJavascript(extractFullProfileJs(providerKey)) { raw ->
                         applyExtractedJson(act.applicationContext, providerKey, raw)
                     }
@@ -979,12 +1172,12 @@ object ConnectorSyncEngine {
                             (providerKey == "google" && curUrl.contains("myaccount.google.com", true))
                         if (!redirectedToStudio && !onStudio) {
                             redirectedToStudio = true
-                            subStatus.text = "Signed in — syncing $studioLabel..."
+                            subStatus.text = "Signed in - syncing $studioLabel..."
                             view?.loadUrl(WebSessionChecker.studioUrl(providerKey))
                             return
                         }
                         if (onStudio) {
-                            subStatus.text = "✓ Connected to ULTRON • Reading account & stats..."
+                            subStatus.text = "Connected - Reading account & stats..."
                             view?.postDelayed({
                                 if (!finished) completeConnection(view, promptIfBlank = true)
                             }, 1600L)
@@ -994,7 +1187,10 @@ object ConnectorSyncEngine {
             }
         }
         webRef = w
-        shell.addView(w, LinearLayout.LayoutParams(-1, 0, 1f))
+        val hostFrame = FrameLayout(act)
+        hostFrame.addView(w, FrameLayout.LayoutParams(-1, -1))
+        hostFrame.addView(errorCard, FrameLayout.LayoutParams(-1, -1))
+        shell.addView(hostFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         dlg.setContentView(shell)
         dlg.setOnDismissListener {
             if (!finished) {

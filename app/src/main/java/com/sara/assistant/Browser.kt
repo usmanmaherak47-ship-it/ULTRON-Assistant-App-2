@@ -65,6 +65,26 @@ object WebAgent {
     @Volatile var onNeedWeb: ((String) -> Unit)? = null
     /** Aakhri main-frame error (khali = theek). Preview/open iski madad se asli natija batate hain. */
     @Volatile var lastError: String? = null
+    /** Default false (Mobile responsive fit) so full websites show cleanly inside the panel; user can toggle Desktop mode. */
+    @Volatile var desktopMode: Boolean = false
+
+    fun toggleDesktopMode(): Boolean {
+        desktopMode = !desktopMode
+        main.post {
+            web?.let { w ->
+                try {
+                    val ua = if (desktopMode) com.sara.assistant.connectors.WebSessionChecker.studioUserAgent()
+                    else com.sara.assistant.connectors.WebSessionChecker.userAgent()
+                    w.settings.userAgentString = ua
+                    w.settings.useWideViewPort = true
+                    w.settings.loadWithOverviewMode = true
+                    w.setInitialScale(0)
+                    w.reload()
+                } catch (_: Throwable) { }
+            }
+        }
+        return desktopMode
+    }
 
     // ------------------------------------------------------------------ history (aakhri 100 pages)
     private val hist = ArrayList<Triple<String, String, Long>>()   // title, url, waqt
@@ -196,29 +216,31 @@ object WebAgent {
         s.builtInZoomControls = true
         s.displayZoomControls = false
         s.mediaPlaybackRequiresUserGesture = false
-        s.javaScriptCanOpenWindowsAutomatically = false
-        s.setSupportMultipleWindows(false)
+        s.javaScriptCanOpenWindowsAutomatically = true
+        s.setSupportMultipleWindows(true)
         s.allowFileAccess = false
         s.allowContentAccess = false
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-        s.textZoom = 80
+        s.textZoom = 100
         if (Build.VERSION.SDK_INT >= 33) {
             try { s.isAlgorithmicDarkeningAllowed = false } catch (_: Throwable) { }
         } else if (Build.VERSION.SDK_INT >= 29) {
             @Suppress("DEPRECATION")
             try { s.forceDark = WebSettings.FORCE_DARK_OFF } catch (_: Throwable) { }
         }
-        // Embedded-WebView marker hata do taaki Google/YouTube normal mobile page dein.
+        // Default to clean mobile UA (no '; wv') so full websites fit panel cleanly; user can switch to Desktop anytime.
         try {
-            s.userAgentString = s.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
+            s.userAgentString = if (desktopMode) com.sara.assistant.connectors.WebSessionChecker.studioUserAgent()
+            else com.sara.assistant.connectors.WebSessionChecker.userAgent()
         } catch (_: Throwable) { }
+        w.setInitialScale(0)
         try {
             CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(w, true) }
         } catch (_: Throwable) { }
         w.setBackgroundColor(Color.WHITE)
-        w.isVerticalScrollBarEnabled = false
-        w.isHorizontalScrollBarEnabled = false
-        w.overScrollMode = View.OVER_SCROLL_NEVER
+        w.isVerticalScrollBarEnabled = true
+        w.isHorizontalScrollBarEnabled = true
+        w.overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
 
         w.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
@@ -330,6 +352,28 @@ object WebAgent {
             override fun onGeolocationPermissionsShowPrompt(origin: String, cb: android.webkit.GeolocationPermissions.Callback) {
                 cb.invoke(origin, false, false)
             }
+            override fun onCreateWindow(
+                view: WebView,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: android.os.Message
+            ): Boolean {
+                val popup = WebView(view.context).apply {
+                    settings.javaScriptEnabled = true
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(pv: WebView, req: WebResourceRequest): Boolean {
+                            val pu = req.url.toString()
+                            if (pu.startsWith("http://") || pu.startsWith("https://")) view.loadUrl(pu)
+                            try { pv.destroy() } catch (_: Throwable) { }
+                            return true
+                        }
+                    }
+                }
+                val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+                transport.webView = popup
+                resultMsg.sendToTarget()
+                return true
+            }
         }
         w.setDownloadListener { url, ua, cd, mime, _ ->
             try {
@@ -409,14 +453,14 @@ object WebAgent {
 
     private fun host(u: String): String = try { Uri.parse(u).host ?: u } catch (_: Throwable) { u }
 
-    private fun applyUaForUrl(w: WebView, url: String) {
+    private fun applyUaForUrl(w: WebView) {
         try {
-            val isStudio = url.contains("studio.youtube.com", true) ||
-                url.contains("business.facebook.com", true) ||
-                url.contains("tiktokstudio", true)
-            val targetUa = if (isStudio) com.sara.assistant.connectors.WebSessionChecker.studioUserAgent()
+            val targetUa = if (desktopMode) com.sara.assistant.connectors.WebSessionChecker.studioUserAgent()
             else com.sara.assistant.connectors.WebSessionChecker.userAgent()
             if (w.settings.userAgentString != targetUa) w.settings.userAgentString = targetUa
+            w.settings.useWideViewPort = true
+            w.settings.loadWithOverviewMode = true
+            w.setInitialScale(0)
         } catch (_: Throwable) { }
     }
 
@@ -427,7 +471,7 @@ object WebAgent {
             loading = true
             val existing = web
             if (existing != null) {
-                applyUaForUrl(existing, u)
+                applyUaForUrl(existing)
                 existing.loadUrl(u)
             } else {
                 onNeedWeb?.invoke(u)
@@ -482,7 +526,7 @@ object WebAgent {
 
     private fun loadAndWait(u: String) {
         loading = true
-        main.post { web?.let { w -> applyUaForUrl(w, u); w.loadUrl(u) } }
+        main.post { web?.let { w -> applyUaForUrl(w); w.loadUrl(u) } }
         waitLoad(11000)
     }
 

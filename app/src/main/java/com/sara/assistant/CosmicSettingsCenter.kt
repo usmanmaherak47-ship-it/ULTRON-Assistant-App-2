@@ -525,17 +525,20 @@ object CosmicSettingsCenter {
         }, LinearLayout.LayoutParams(0, -2, 1f))
         updBar.addView(leftUpd, LinearLayout.LayoutParams(0, -2, 1f))
 
-        updBar.addView(
-            CosmicDeviceUi.badgePill(
-                act,
-                if (updateReady) "Update Ready" else "✓ Latest",
-                if (updateReady) 0xFFFFF3DC.toInt() else 0xFFDFF7EA.toInt(),
-                if (updateReady) 0xFFF2C87B.toInt() else 0xFF9EE0BC.toInt(),
-                if (updateReady) 0xFFB86B09.toInt() else 0xFF147E44.toInt()
-            ),
-            LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(act, 8) }
-        )
-        updBar.addView(CosmicDeviceUi.primaryBlueButton(act, "refresh", "Check for Updates", testTag = "settings_check_upd_btn") {
+        val autoUpdOn = Store.b("autoupd", true)
+        val autoWrap = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(act, 6), 0, dp(act, 8), 0)
+        }
+        autoWrap.addView(tv(act, "Auto Update", 10f, CosmicTheme.INK_MUTED, true), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(act, 5) })
+        autoWrap.addView(CosmicDeviceUi.toggleSwitch(act, autoUpdOn, large = false) { next ->
+            Store.put("autoupd", next)
+            Toast.makeText(act, if (next) "Auto Update enabled" else "Auto Update paused", Toast.LENGTH_SHORT).show()
+        })
+        updBar.addView(autoWrap)
+
+        updBar.addView(CosmicDeviceUi.primaryBlueButton(act, "refresh", "Install Update", testTag = "settings_check_upd_btn") {
             onCheckUpdate()
         })
         col.addView(updBar)

@@ -1324,33 +1324,68 @@ object CosmicDeviceSecurity {
     }
 
     private fun showAllSentinelModesDialog(ctx: Context, onRefresh: () -> Unit) {
-        val modes = arrayOf(
-            "Disabled (Full Auto) — No approvals",
-            "Read-Only — Safe inspect only (blocks Write/Sensitive)",
-            "Normal (Balanced) — Asks on Sensitive",
-            "Strict — Ask on Write & Sensitive"
-        )
-        val curIdx = when (Sentinel.mode()) {
-            SentinelMode.DISABLED -> 0
-            SentinelMode.READ_ONLY -> 1
-            SentinelMode.BALANCED -> 2
-            SentinelMode.STRICT -> 3
+        val dialog = AlertDialog.Builder(ctx).create()
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = CosmicTheme.frostPanel(ctx, 20)
+            setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14))
         }
-        AlertDialog.Builder(ctx)
-            .setTitle("Sentinel Protection Mode")
-            .setSingleChoiceItems(modes, curIdx) { d, which ->
-                val picked = when (which) {
-                    0 -> SentinelMode.DISABLED
-                    1 -> SentinelMode.READ_ONLY
-                    3 -> SentinelMode.STRICT
-                    else -> SentinelMode.BALANCED
+        root.addView(CosmicSettingsCenter.settingsPillDivider(ctx, "SENTINEL", "shield"))
+        root.addView(tv(ctx, "Sentinel Protection Mode", 19f, CosmicTheme.INK_DARK, true).apply { gravity = Gravity.CENTER })
+        root.addView(tv(ctx, "Choose how ULTRON handles sensitive actions", 11f, CosmicTheme.INK_MUTED).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(ctx, 2), 0, dp(ctx, 10))
+        })
+
+        val curMode = Sentinel.mode()
+        data class ModeSpec(val mode: SentinelMode, val title: String, val desc: String, val icon: String, val tint: Int, val bg: Int)
+        val specs = listOf(
+            ModeSpec(SentinelMode.DISABLED, "Full Auto", "Runs actions automatically without Sentinel prompts", "bolt", 0xFFEA580C.toInt(), 0xFFFFF4E0.toInt()),
+            ModeSpec(SentinelMode.READ_ONLY, "Read-Only", "Safe inspect only — blocks Write & Sensitive tools", "eye", 0xFF6B42E8.toInt(), 0xFFEDE6FF.toInt()),
+            ModeSpec(SentinelMode.BALANCED, "Normal", "Balanced — asks approval only on Sensitive actions", "shield", 0xFF1A6BFF.toInt(), 0xFFE6F0FF.toInt()),
+            ModeSpec(SentinelMode.STRICT, "Strict", "Maximum protection — asks on Write & Sensitive actions", "lock", 0xFF147E44.toInt(), 0xFFDCF7E9.toInt())
+        )
+
+        for (sp in specs) {
+            val active = curMode == sp.mode
+            val card = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(ctx, 54)
+                background = if (active) CosmicTheme.blueButton(ctx, 14) else CosmicTheme.whiteCard(ctx, 14, 0xFFD5E4FB.toInt(), 0xFFFFFFFF.toInt())
+                setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 8))
+                isClickable = true
+                isFocusable = true
+                contentDescription = sp.title
+                cosmicPress()
+                setOnClickListener {
+                    Sentinel.setMode(sp.mode)
+                    Privacy.log("privacy_update", "Sentinel -> ${sp.title}")
+                    dialog.dismiss()
+                    onRefresh()
                 }
-                Sentinel.setMode(picked)
-                Privacy.log("privacy_update", "Sentinel -> ${picked.shortLabel}")
-                d.dismiss()
-                onRefresh()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            card.addView(
+                CosmicDeviceUi.iconTile(ctx, sp.icon, if (active) 0x33FFFFFF else sp.bg, if (active) Color.WHITE else sp.tint, 34),
+                LinearLayout.LayoutParams(dp(ctx, 34), dp(ctx, 34)).apply { marginEnd = dp(ctx, 10) }
+            )
+            card.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(tv(ctx, sp.title, 13.5f, if (active) Color.WHITE else CosmicTheme.INK_DARK, true))
+                addView(tv(ctx, sp.desc, 10f, if (active) 0xFFE2F0FF.toInt() else CosmicTheme.INK_MUTED))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (active) {
+                card.addView(FrameLayout(ctx).apply {
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+                    addView(IconView(ctx, "check", 0xFF1A6BFF.toInt()), FrameLayout.LayoutParams(dp(ctx, 11), dp(ctx, 11), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20)).apply { marginStart = dp(ctx, 6) })
+            }
+            root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(ctx, 7) })
+        }
+
+        root.addView(CosmicDeviceUi.softOutlineButton(ctx, "back", "Cancel") { dialog.dismiss() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(ctx, 2) })
+        dialog.setView(root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
     }
 }

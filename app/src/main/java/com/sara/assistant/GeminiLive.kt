@@ -159,7 +159,13 @@ class GeminiLive(private val key: String, private val model: String, private val
 
     fun connect() {
         val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$key"
-        val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build()
+        val client = OkHttpClient.Builder()
+            .pingInterval(10, TimeUnit.SECONDS)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
         ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { if (!dead) webSocket.send(setup()) }
             override fun onMessage(webSocket: WebSocket, text: String) { if (!dead) handle(text) }
@@ -202,22 +208,38 @@ class GeminiLive(private val key: String, private val model: String, private val
     }
 
     fun sendAudio(b: ByteArray) {
-        val d = Base64.encodeToString(b, Base64.NO_WRAP)
-        ws?.send("""{"realtimeInput":{"audio":{"mimeType":"audio/pcm;rate=16000","data":"$d"}}}""")
+        if (dead) return
+        val s = ws ?: return
+        try {
+            val d = Base64.encodeToString(b, Base64.NO_WRAP)
+            s.send("""{"realtimeInput":{"audio":{"mimeType":"audio/pcm;rate=16000","data":"$d"}}}""")
+        } catch (_: Throwable) { }
     }
 
     fun sendImage(b: ByteArray) {
-        val d = Base64.encodeToString(b, Base64.NO_WRAP)
-        ws?.send("""{"realtimeInput":{"video":{"mimeType":"image/jpeg","data":"$d"}}}""")
+        if (dead) return
+        val s = ws ?: return
+        try {
+            val d = Base64.encodeToString(b, Base64.NO_WRAP)
+            s.send("""{"realtimeInput":{"video":{"mimeType":"image/jpeg","data":"$d"}}}""")
+        } catch (_: Throwable) { }
     }
 
-    fun sendText(t: String) {
-        ws?.send(JSONObject().put("realtimeInput", JSONObject().put("text", t)).toString())
+    fun sendText(t: String): Boolean {
+        if (dead) return false
+        val s = ws ?: return false
+        return try {
+            s.send(JSONObject().put("realtimeInput", JSONObject().put("text", t)).toString())
+        } catch (_: Throwable) { false }
     }
 
-    fun sendToolResponse(id: String, name: String, result: String) {
-        val r = JSONObject().put("id", id).put("name", name).put("response", JSONObject().put("result", result))
-        ws?.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", JSONArray().put(r))).toString())
+    fun sendToolResponse(id: String, name: String, result: String): Boolean {
+        if (dead) return false
+        val s = ws ?: return false
+        return try {
+            val r = JSONObject().put("id", id).put("name", name).put("response", JSONObject().put("result", result))
+            s.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", JSONArray().put(r))).toString())
+        } catch (_: Throwable) { false }
     }
 
     fun close() { dead = true; try { ws?.close(1000, "bye") } catch (_: Exception) { }; ws = null }

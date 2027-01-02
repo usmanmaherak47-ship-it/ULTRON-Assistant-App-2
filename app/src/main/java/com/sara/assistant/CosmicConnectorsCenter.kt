@@ -2,6 +2,7 @@ package com.sara.assistant
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -15,6 +16,7 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -497,7 +499,8 @@ object CosmicConnectorsCenter {
                     addView(tv(ctx, "Connect", 11f, CosmicTheme.ROYAL_BLUE, true), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(ctx, 5) })
                     addView(IconView(ctx, "plus", CosmicTheme.ROYAL_BLUE), LinearLayout.LayoutParams(dp(ctx, 11), dp(ctx, 11)))
                 }.cosmicPress()
-                card.addView(connectBtn, LinearLayout.LayoutParams(-2, -2))
+                card.addView(connectBtn, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(ctx, 5) })
+                card.addView(IconView(ctx, "chev", CosmicTheme.INK_MUTED), LinearLayout.LayoutParams(dp(ctx, 14), dp(ctx, 14)))
             }
 
             col.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(ctx, 7) })
@@ -999,17 +1002,39 @@ object CosmicConnectorsCenter {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 minimumHeight = dp(ctx, 48)
-                setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+                setPadding(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 10))
                 background = CosmicTheme.whiteCard(ctx, 18, 0xFFC7DAFA.toInt(), Color.WHITE)
-                contentDescription = "Open ${spec.title} Website in Browser"
+                contentDescription = "Open ${spec.title} in ULTRON Browser"
                 setOnClickListener {
                     onOpenStudioInBrowser(WebSessionChecker.loginUrl(spec.key))
-                    Toast.makeText(ctx, "Opening ${spec.title} website in Browser...", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "Opening ${spec.title} in Browser...", Toast.LENGTH_SHORT).show()
                 }
-                addView(IconView(ctx, "globe", CosmicTheme.ROYAL_BLUE), LinearLayout.LayoutParams(dp(ctx, 14), dp(ctx, 14)).apply { marginEnd = dp(ctx, 6) })
-                addView(tv(ctx, "Open Website", 11.5f, CosmicTheme.ROYAL_BLUE, true))
+                addView(IconView(ctx, "monitor", CosmicTheme.ROYAL_BLUE), LinearLayout.LayoutParams(dp(ctx, 13), dp(ctx, 13)).apply { marginEnd = dp(ctx, 5) })
+                addView(tv(ctx, "In Panel", 11f, CosmicTheme.ROYAL_BLUE, true))
             }.cosmicPress()
-            btnRow.addView(webBtn, LinearLayout.LayoutParams(0, -2, 0.9f))
+            btnRow.addView(webBtn, LinearLayout.LayoutParams(0, -2, 0.85f).apply { marginEnd = dp(ctx, 8) })
+
+            val realBtn = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                minimumHeight = dp(ctx, 48)
+                setPadding(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 10))
+                background = CosmicTheme.whiteCard(ctx, 18, 0xFFB8D4FA.toInt(), 0xFFEEF5FF.toInt())
+                contentDescription = "Open real ${spec.title} website in external browser"
+                setOnClickListener {
+                    try {
+                        ctx.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(WebSessionChecker.studioUrl(spec.key)))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (_: Throwable) {
+                        Toast.makeText(ctx, "External browser open nahi ho saka", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                addView(IconView(ctx, "globe", CosmicTheme.ROYAL_BLUE), LinearLayout.LayoutParams(dp(ctx, 13), dp(ctx, 13)).apply { marginEnd = dp(ctx, 5) })
+                addView(tv(ctx, "Real Site", 11f, CosmicTheme.ROYAL_BLUE, true))
+            }.cosmicPress()
+            btnRow.addView(realBtn, LinearLayout.LayoutParams(0, -2, 0.85f))
         }
         col.addView(btnRow, LinearLayout.LayoutParams(-1, -2))
 
