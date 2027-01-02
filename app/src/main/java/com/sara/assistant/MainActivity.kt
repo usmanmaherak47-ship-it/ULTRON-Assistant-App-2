@@ -42,6 +42,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import com.sara.assistant.brain2.*
+import com.sara.assistant.connectors.ConnectionsHub
+import com.sara.assistant.connectors.ConnectorManager
+import com.sara.assistant.connectors.ConnectionStatus
+import com.sara.assistant.cloud.CloudAuthManager
+import com.sara.assistant.cloud.CloudBackendConfig
+import com.sara.assistant.cloud.CloudBackendScreen
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
@@ -96,6 +103,7 @@ class MainActivity : Activity(), Brain.UI {
         Tile("star", "Expense & Habits", "Daily tracker & streaks", "tracker"),
         Tile("search", "Recall", "Search past memories", "recall"),
         Tile("book", "Documents", "PDF & text Q&A", "docs"),
+        Tile("globe", "Connections Hub", "Google, YouTube, Meta, TikTok & Cloud", "connections"),
         Tile("grid", "Widget & Bubble", "Quick mic overlay", "quickhub"))
 
     private val voices = listOf("Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe",
@@ -253,6 +261,8 @@ class MainActivity : Activity(), Brain.UI {
         "agent" -> "Agent Command Center"
         "hub_ai" -> "AI & Voice"
         "hub_workspace" -> "Workspace"
+        "connections" -> "Connections Hub"
+        "cloud_backend" -> "AIRA Cloud Backend"
         "set_ai" -> "AI & APIs"
         "set_char" -> "Character & Conversation"
         "set_look" -> "Appearance & Animation"
@@ -322,6 +332,7 @@ class MainActivity : Activity(), Brain.UI {
         Brain.ui = this
         Tasks.listener = { hd.post { if (cur == "tasks" || cur == "taskview") render(false) } }
         AgentCore.listener = { hd.post { if (cur == "agent") render(false) } }
+        AiraBrain2.uiListener = { hd.post { if (cur == "agent") render(false) } }
         Coder.listener = { hd.post { if (cur == "sites" && System.currentTimeMillis() - studioRenderAt > 1500) { studioRenderAt = System.currentTimeMillis(); render(false) } } }
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         // Build and attach the root view before applying fullscreen flags. On some Android
@@ -338,6 +349,26 @@ class MainActivity : Activity(), Brain.UI {
         if (intent?.getBooleanExtra(FloatingBubbleService.EXTRA_START_VOICE, false) == true) {
             hd.postDelayed({ if (!isFinishing && !isDestroyed && !Brain.active) power() }, 650)
         }
+        handleCloudOAuthIntent(intent)
+    }
+
+    private fun handleCloudOAuthIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (!data.toString().startsWith(CloudBackendConfig.OAUTH_REDIRECT_URI)) return
+        intent.data = null
+        toast("Completing AIRA Cloud sign-in…")
+        Thread {
+            val (ok, msg) = try {
+                CloudAuthManager.handleCallbackUri(data)
+            } catch (e: Throwable) {
+                false to (e.message ?: "OAuth callback failed")
+            }
+            hd.post {
+                if (isFinishing || isDestroyed) return@post
+                toast(if (ok) msg else "Sign-in failed: $msg")
+                if (cur == "cloud_backend" || cur == "connections") render(false)
+            }
+        }.start()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -347,6 +378,7 @@ class MainActivity : Activity(), Brain.UI {
             tab("home")
             hd.postDelayed({ if (!isFinishing && !isDestroyed && !Brain.active) power() }, 250)
         }
+        handleCloudOAuthIntent(intent)
     }
 
     override fun onResume() {
@@ -765,6 +797,17 @@ class MainActivity : Activity(), Brain.UI {
                 tab("home")
                 toast("ULTRON Browser: Google khul gaya")
             }
+        )
+        "connections" -> ConnectionsHub.build(
+            ctx = this,
+            onRefresh = { render(false) },
+            onOpenAiSettings = { go("set_ai") },
+            onOpenCloudBackend = { go("cloud_backend") }
+        )
+        "cloud_backend" -> CloudBackendScreen.build(
+            ctx = this,
+            onRefresh = { render(false) },
+            onOpenConnections = { go("connections") }
         )
         "set_ai" -> setAi()
         "set_char" -> setChar()
@@ -3005,8 +3048,14 @@ class MainActivity : Activity(), Brain.UI {
         return rowsView(rows, head, rowsPerPage = 6)
     }
 
-    // ---------------- autonomous agent command center ----------------
+    // ---------------- AIRA Brain 2.0 command center ----------------
     private fun agentScreen(): View {
+        val snap = AiraBrain2.snapshot()
+        val brainRunning = snap.state == AgentState.UNDERSTANDING ||
+            snap.state == AgentState.THINKING ||
+            snap.state == AgentState.PLANNING ||
+            snap.state == AgentState.EXECUTING ||
+            snap.state == AgentState.VERIFYING
         val head = lin().apply {
             background = SettingsObsidian.cardBg(radiusPx = dp(16).toFloat())
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -3015,20 +3064,50 @@ class MainActivity : Activity(), Brain.UI {
         val statusDot = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(if (AgentCore.running) SettingsObsidian.DOT_ACCENT else if (Llm.hasAnyKey()) SettingsObsidian.DOT_ACTIVE else SettingsObsidian.DOT_IDLE)
+                setColor(
+                    when {
+                        brainRunning -> SettingsObsidian.DOT_ACCENT
+                        snap.state == AgentState.FAILED -> 0xFFB91C1C.toInt()
+                        snap.state == AgentState.WAITING_FOR_INFORMATION -> 0xFFD97706.toInt()
+                        Llm.hasAnyKey() -> SettingsObsidian.DOT_ACTIVE
+                        else -> SettingsObsidian.DOT_IDLE
+                    }
+                )
             }
         }
+        val memCount = try { StructuredMemoryLayer.count() } catch (_: Throwable) { 0 }
+        val perms = try { AiraSelfAwareness.inspectPermissions(this) } catch (_: Throwable) { PermissionSnapshot() }
+        val caps = try { AiraSelfAwareness.evaluateCapabilities(this) } catch (_: Throwable) { emptyList() }
+        val capsUsable = caps.count { it.state == CapabilityState.AVAILABLE || it.state == CapabilityState.AVAILABLE_WITH_LIMITATIONS }
+        val missingCount = perms.missingList().size
+        val devSnap = try { PhoneDeviceInspector.snapshot(this) } catch (_: Throwable) { null }
         topRow.put(statusDot, dp(8), dp(8), r = 6)
-        topRow.put(tv("Engine: ${Llm.activeEngineSummary()}  •  Sentinel: ${Sentinel.mode().shortLabel}", 11.5f, SettingsObsidian.TEXT_PRIMARY, true), 0, -2, 1f)
-        topRow.put(tv(if (AgentCore.running) "LIVE" else if (Llm.hasAnyKey()) "READY" else "SETUP", 9.5f, 0xFFFFFFFF.toInt(), true).apply {
-            background = SettingsObsidian.cardBg(if (AgentCore.running) SettingsObsidian.CRIMSON else if (Llm.hasAnyKey()) 0xFF1F4D2E.toInt() else 0xFF2D2D36.toInt(), SettingsObsidian.CARD_STROKE, dp(10).toFloat())
+        topRow.put(tv("AIRA 2.0  •  Caps: $capsUsable/${caps.size}  •  Mem: $memCount  •  Acc: ${if (perms.accessibilityConnected) "ON" else "OFF"}  •  Sentinel: ${Sentinel.mode().shortLabel}", 10.5f, SettingsObsidian.TEXT_PRIMARY, true), 0, -2, 1f)
+        topRow.put(tv(snap.state.name.replace("_", " ").take(14), 9f, 0xFFFFFFFF.toInt(), true).apply {
+            val badgeCol = when {
+                brainRunning -> SettingsObsidian.CRIMSON
+                snap.state == AgentState.COMPLETED -> 0xFF1F4D2E.toInt()
+                snap.state == AgentState.FAILED -> 0xFF7F1D1D.toInt()
+                snap.state == AgentState.WAITING_FOR_INFORMATION -> 0xFF92400E.toInt()
+                Llm.hasAnyKey() -> 0xFF1F4D2E.toInt()
+                else -> 0xFF2D2D36.toInt()
+            }
+            background = SettingsObsidian.cardBg(badgeCol, SettingsObsidian.CARD_STROKE, dp(10).toFloat())
             setPadding(dp(8), dp(3), dp(8), dp(3))
         }, -2, -2)
-        head.put(topRow, b = 8)
+        head.put(topRow, b = 6)
+
+        if (devSnap != null) {
+            head.put(tv("Phone: ${devSnap.batteryPercent}%${if (devSnap.charging) " ⚡" else ""}  •  RAM ${devSnap.availRamMb}/${devSnap.totalRamMb}MB  •  ${devSnap.networkStatus}  •  Missing Perms: $missingCount", 10f, SettingsObsidian.TEXT_MUTED), b = 4)
+        }
+        if (snap.statusMessage.isNotBlank() && snap.state != AgentState.IDLE) {
+            val prog = if (snap.totalSteps > 0) " (${snap.completedSteps}/${snap.totalSteps})" else ""
+            head.put(tv("${snap.state.label}$prog — ${snap.statusMessage.take(110)}", 10.5f, SettingsObsidian.TEXT_MUTED), b = 6)
+        }
 
         val inputRow = lin(false).apply { gravity = Gravity.CENTER_VERTICAL }
         val goalEt = EditText(this).apply {
-            hint = "Goal likho: e.g. 'Check battery, set alarm 7am, summarize expenses'"
+            hint = "AIRA ko goal do (Urdu / Roman Urdu / English)…"
             setHintTextColor(SettingsObsidian.TEXT_MUTED)
             setTextColor(SettingsObsidian.TEXT_PRIMARY)
             textSize = 13f
@@ -3037,21 +3116,26 @@ class MainActivity : Activity(), Brain.UI {
             setPadding(dp(12), dp(9), dp(12), dp(9))
         }
         inputRow.put(goalEt, 0, -2, 1f, r = 8)
-        val runBtn = tv(if (AgentCore.running) "Stop" else "Run Agent", 12.5f, 0xFFFFFFFF.toInt(), true).apply {
+        val runBtn = tv(if (brainRunning) "Stop" else "Run AIRA", 12.5f, 0xFFFFFFFF.toInt(), true).apply {
             gravity = Gravity.CENTER
             minimumHeight = dp(48)
-            background = SettingsObsidian.cardBg(if (AgentCore.running) 0xFF7F1D1D.toInt() else SettingsObsidian.CRIMSON, SettingsObsidian.CRIMSON_STROKE, dp(14).toFloat())
+            background = SettingsObsidian.cardBg(if (brainRunning) 0xFF7F1D1D.toInt() else SettingsObsidian.CRIMSON, SettingsObsidian.CRIMSON_STROKE, dp(14).toFloat())
             setPadding(dp(16), dp(8), dp(16), dp(8))
             setOnClickListener {
-                if (AgentCore.running) {
-                    AgentCore.stop()
-                    toast("Agent stopping…")
+                if (brainRunning) {
+                    AiraBrain2.get(this@MainActivity).requestStop()
+                    toast("AIRA stopping…")
+                    render(false)
                 } else {
                     val g = goalEt.text.toString().trim()
                     if (g.isEmpty()) toast("Pehle koi goal likho")
+                    else if (!Llm.hasAnyKey() && !AiraBrain2.isSelfAwarenessQuery(g)) toast("Pehle Settings mein AI API key daalo")
                     else {
-                        toast(AgentCore.start(this@MainActivity, g))
                         goalEt.setText("")
+                        toast("AIRA 2.0 started…")
+                        AiraBrain2.runAsync(this@MainActivity, g) {
+                            hd.post { if (cur == "agent") render(false) }
+                        }
                         render(false)
                     }
                 }
@@ -3061,38 +3145,107 @@ class MainActivity : Activity(), Brain.UI {
         head.put(inputRow)
 
         val rows = ArrayList<Row>()
-        rows.add(Row("sparkle", "Autonomous Chat Agent", "Typed chat runs real Sentinel-gated tools", sw = Store.b("agent_chat", true), onSw = { Store.put("agent_chat", it); render(false) }))
-        rows.add(Row("key", "AI Engine & Fallback", Llm.activeEngineSummary(), act = { go("set_ai") }))
+        val pendingApproval = Sentinel.pending
+        if (pendingApproval != null) {
+            rows.add(Row("shield", "Sentinel Approval Waiting: ${pendingApproval.tool}", pendingApproval.summary.replace("\n", " • ").take(75), badge = "ACTION", act = {
+                Sentinel.showPendingIfAny(this@MainActivity)
+            }))
+        }
 
-        val active = AgentCore.current
-        if (active != null) {
-            rows.add(Row(if (active.status == "done") "check" else if (active.status == "running") "bolt" else "info",
-                "Latest: ${active.goal.take(54)}",
-                active.finalAnswer.ifBlank { active.status }.replace("\n", " • ").take(90),
-                badge = active.status.uppercase()))
-            val traceSnap = synchronized(active.trace) { ArrayList(active.trace.takeLast(4)) }
-            for (s in traceSnap.reversed()) {
-                val ic = when (s.kind) { "tool" -> "bolt"; "verify" -> "check"; "error" -> "power"; "final" -> "star"; else -> "clock" }
-                rows.add(Row(ic, "${s.step}. ${s.title}", s.detail.take(86)))
+        val cp = try { AiraBrain2.get(this).loadCheckpoint() } catch (_: Throwable) { null }
+        if (!brainRunning && cp != null && (cp.status == AgentState.PAUSED || cp.steps.any { it.status == TaskStepStatus.PENDING || it.status == TaskStepStatus.PAUSED })) {
+            rows.add(Row("play", "Resume Checkpoint: ${cp.goal.take(40)}", PlanningEngine.progressText(cp) + " • Tap to resume", badge = "SAVED", act = {
+                if (AiraBrain2.resumeCheckpointAsync(this@MainActivity) { hd.post { if (cur == "agent") render(false) } }) {
+                    toast("Resuming from checkpoint…"); render(false)
+                }
+            }))
+            rows.add(Row("power", "Clear Saved Checkpoint", "Discard unfinished checkpoint", danger = true, act = {
+                AiraBrain2.clearCheckpoint(this@MainActivity); toast("Checkpoint cleared"); render(false)
+            }))
+        }
+
+        rows.add(Row("sparkle", "AIRA Brain 2.0 Chat Mode", "Typed chat uses Understanding → Plan → Verify", sw = Store.b("agent_chat", true), onSw = { Store.put("agent_chat", it); render(false) }))
+        rows.add(Row("clock", "Proactive Questions", "Quiet hours 23:00–07:00 • Max 3/day", sw = Store.b("proactive_enabled", true), onSw = { Store.put("proactive_enabled", it); render(false) }))
+        rows.add(Row("bell", "Proactive Notifications", "Allow background reminders (respects limits)", sw = Store.b("proactive_notifs", false), onSw = { Store.put("proactive_notifs", it); render(false) }))
+        rows.add(Row("key", "AI Engine & Fallback", Llm.activeEngineSummary(), act = { go("set_ai") }))
+        val connList = try { ConnectorManager.allStatuses() } catch (_: Throwable) { emptyList() }
+        val connOk = connList.count { it.status == ConnectionStatus.CONNECTED }
+        rows.add(Row("globe", "Connections & Connectors Hub", "$connOk/${connList.size} active • Google, YouTube, Meta, TikTok, Cloud & Research", act = { go("connections") }))
+        rows.add(Row("shield", "AIRA Cloud Backend", "${CloudAuthManager.summaryLine()} • OFF by default until Cloud Run is deployed", act = { go("cloud_backend") }))
+        rows.add(Row("memory", "Self-Awareness & Registry", "$capsUsable/${caps.size} caps • ${ToolRegistry.all().size} tools • $memCount mem", act = {
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("AIRA System Report")
+                .setMessage(AiraSelfAwareness.systemReport(this@MainActivity))
+                .setPositiveButton("Close", null).show()
+        }))
+        rows.add(Row("shield", "Permissions & Missing ($missingCount)", perms.summaryLine().take(72), act = {
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Permission Report")
+                .setMessage(AiraSelfAwareness.permissionReport(this@MainActivity))
+                .setPositiveButton("Open Settings") { _, _ -> go("perms") }
+                .setNegativeButton("Close", null).show()
+        }))
+        rows.add(Row("info", "Recent Tool Errors", "Inspect real ActivityLog error entries", act = {
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Recent Errors")
+                .setMessage(AiraSelfAwareness.recentErrorsReport())
+                .setPositiveButton("Close", null).show()
+        }))
+
+        if (brainRunning) {
+            rows.add(Row("clock", "Pause Current Task", "Saves checkpoint for later resume", act = {
+                AiraBrain2.get(this@MainActivity).requestPause(); render(false)
+            }))
+        } else if (snap.state == AgentState.PAUSED) {
+            rows.add(Row("play", "Resume Paused State", "Reset paused flag to continue", act = {
+                AiraBrain2.get(this@MainActivity).resume(); render(false)
+            }))
+        }
+
+        val lastRes = AiraBrain2.lastResult
+        if (lastRes != null) {
+            val badge = lastRes.state.name.replace("_", " ").take(12)
+            rows.add(Row(if (lastRes.state == AgentState.COMPLETED) "check" else if (lastRes.state == AgentState.FAILED) "power" else "info",
+                "Latest (${lastRes.understanding.intent.name}): ${lastRes.understanding.rawText.take(40)}",
+                lastRes.answer.replace("\n", " • ").take(95),
+                badge = badge))
+            for (r in lastRes.results.takeLast(4)) {
+                rows.add(Row(if (r.ok) "bolt" else "power", "Tool: ${r.toolName} (${if (r.ok) "OK" else if (r.blocked) "BLOCKED" else "FAIL"})",
+                    r.error.ifBlank { r.output }.take(86)))
             }
         }
 
+        val proactive = try { ProactiveIntelligence.evaluateCandidate(Brain.active) } catch (_: Throwable) { null }
+        if (proactive != null) {
+            rows.add(Row("sparkle", "AIRA asks (${proactive.kind.label})", proactive.question.take(86), act = {
+                ProactiveIntelligence.policy.markSent(proactive.id)
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("AIRA Proactive Question")
+                    .setMessage(proactive.question)
+                    .setPositiveButton("Discuss") { _, _ -> goalEt.setText("Yes: ${proactive.reason}") }
+                    .setNegativeButton("Dismiss") { _, _ -> ProactiveIntelligence.policy.markRejected(proactive.id); render(false) }
+                    .show()
+            }))
+        }
+
         val presets = listOf(
+            "Self-Awareness Check" to "تمہارے اندر کیا کیا صلاحیتیں ہیں؟",
             "Device Status Brief" to "Check my device status, reminders, and today's expense summary, then give me a short Urdu briefing.",
             "Habits & Expenses" to "Show my habits summary and expense summary, and suggest one practical improvement.",
-            "Morning Alarm & Note" to "List my reminders and save a note that today's priority is building ULTRON cleanly.",
             "Screen Control Task" to "Open Auto Tasks for multi-step app automation"
         )
         for ((title, prompt) in presets) {
             rows.add(Row("play", "Preset: $title", prompt.take(66) + "…", act = {
                 if (title == "Screen Control Task") go("tasks")
-                else { toast(AgentCore.start(this@MainActivity, prompt)); render(false) }
+                else if (!Llm.hasAnyKey() && !AiraBrain2.isSelfAwarenessQuery(prompt)) toast("Pehle Settings mein AI API key daalo")
+                else {
+                    toast("AIRA 2.0 running preset…")
+                    AiraBrain2.runAsync(this@MainActivity, prompt) {
+                        hd.post { if (cur == "agent") render(false) }
+                    }
+                    render(false)
+                }
             }))
-        }
-
-        val hist = AgentCore.history().filter { it.id != active?.id }.take(4)
-        for (h in hist) {
-            rows.add(Row(if (h.status == "done") "check" else "clock", h.goal.take(56), "${h.status} • ${h.provider.ifBlank { "Agent" }}"))
         }
         return rowsView(rows, head, compact = true, rowsPerPage = 6)
     }

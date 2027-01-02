@@ -1,0 +1,15 @@
+{
+  "name": "ultron-aira-cloud-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "start:dispatcher": "node src/dispatcher.ts",
+    "check": "node --check src/server.ts && node --check src/dispatcher.ts",
+    "test": "node --test test/backend.test.ts"
+  }
+}

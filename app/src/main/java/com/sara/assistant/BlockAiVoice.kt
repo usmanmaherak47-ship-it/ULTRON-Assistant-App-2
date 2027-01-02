@@ -2,13 +2,13 @@ package com.sara.assistant
 
 import android.app.AlertDialog
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.sara.assistant.connectors.ConnectionStatus
+import com.sara.assistant.connectors.ConnectorManager
 
 /**
  * Batch 1 Module — AI & Voice Block.
@@ -88,9 +88,13 @@ object BlockAiVoice {
             SidebarHub.BlockItem(
                 icon = "globe",
                 title = "YouTube & Connectors",
-                sub = "YouTube, ChatGPT, WhatsApp & Email links",
+                sub = run {
+                    val all = try { ConnectorManager.allStatuses() } catch (_: Throwable) { emptyList() }
+                    val ok = all.count { it.status == ConnectionStatus.CONNECTED }
+                    "All connectors in one hub • $ok/${all.size} active"
+                },
                 dotColor = SettingsObsidian.DOT_ACTIVE,
-                onClick = { showConnectorsDialog(ctx, onNavigate) }
+                onClick = { onNavigate("connections") }
             )
         )
 
@@ -162,45 +166,5 @@ object BlockAiVoice {
             }
             .setNegativeButton("Cancel", null)
             .show()
-    }
-
-    private fun showConnectorsDialog(ctx: Context, onNavigate: (String) -> Unit) {
-        val opts = arrayOf(
-            "Open YouTube",
-            "Open ChatGPT Web",
-            "Open GitHub Releases",
-            "WhatsApp Assistant Settings",
-            "Email & Browser Settings",
-            "API Keys (Gemini & OpenRouter)"
-        )
-        AlertDialog.Builder(ctx)
-            .setTitle("YouTube & Connectors")
-            .setItems(opts) { _, which ->
-                when (which) {
-                    0 -> openExternal(ctx, "com.google.android.youtube", "https://www.youtube.com")
-                    1 -> openExternal(ctx, "com.openai.chatgpt", "https://chatgpt.com")
-                    2 -> if (ctx is android.app.Activity) Updater.openReleasesPage(ctx)
-                        else openExternal(ctx, "", "https://github.com/${Updater.repo()}/releases")
-                    3 -> onNavigate("wa")
-                    4 -> onNavigate("set_phone")
-                    5 -> onNavigate("set_ai")
-                }
-            }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
-    private fun openExternal(ctx: Context, pkg: String, url: String) {
-        try {
-            val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ctx.startActivity(launch)
-            } else {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-        } catch (_: Throwable) {
-            Toast.makeText(ctx, "Could not open app/link", Toast.LENGTH_SHORT).show()
-        }
     }
 }

@@ -1,0 +1,1107 @@
+ULTRON — AIRA BRAIN 2.0
+
+MASTER IMPLEMENTATION PROMPT — PART 03
+
+ADVANCED RESEARCH + PERSONAL CLOUD COMPUTER + GOOGLE & SOCIAL CONNECTORS
+
+You are continuing development of my EXISTING ULTRON Android application through its already-connected Google AI Studio workspace and GitHub repository.
+
+This is PART 03 of the three-part AIRA BRAIN 2.0 upgrade.
+
+==================================================
+PROJECT IDENTITY
+
+Application: ULTRON AI Assistant
+Central AI: AIRA
+Android package: com.sara.assistant
+Repository: usmanmaherak47-ship-it/ULTRON-Assistant-App-2
+
+PART 01 reported baseline:
+
+- AIRA Core Brain 2.0.
+- UnderstandingEngine.
+- StructuredMemoryLayer.
+- PlanningEngine.
+- ToolRegistry.
+- ContextEngine.
+- ResponseValidator.
+- AiraOrchestrator.
+- AiraBrain2 coordinator.
+
+PART 02 reported baseline:
+
+- CapabilityIntelligence.
+- AiraSelfAwareness.
+- PhoneIntelligence.
+- ScreenUnderstanding.
+- PhoneController.
+- ProactiveIntelligence.
+- EngagementPolicy.
+- Persistent checkpoints.
+- 68 registered tools.
+- Sentinel-secured action execution.
+
+Most recent reported app version:
+versionCode = 41
+versionName = 1.0.22
+release_label = Version 8
+
+Reported previous test result:
+44 tests passed, 0 failed.
+
+These are reported baseline values, not guaranteed current workspace facts.
+
+The current Google AI Studio connected workspace is the source of truth.
+
+==================================================
+MAIN OBJECTIVE
+
+Turn AIRA into a fully integrated personal autonomous AI agent with:
+
+1. Advanced real-time web research.
+2. Her own secure computer/workstation architecture.
+3. Browser and computer-use automation.
+4. Google account integration.
+5. Complete supported YouTube channel management.
+6. Facebook Page integration.
+7. Instagram Professional Account integration.
+8. TikTok account integration.
+9. A unified connector and permissions manager.
+10. Persistent task execution and verified results.
+
+Do not create a separate application.
+
+Do not replace the AIRA Brain built in PARTS 01 and 02.
+
+Integrate every new capability with the existing central AiraOrchestrator, ToolRegistry, CapabilityIntelligence, StructuredMemoryLayer, PhoneIntelligence and Sentinel systems.
+
+==================================================
+STEP 1 — FULL WORKSPACE AUDIT AND BACKUP
+
+Before editing:
+
+Inspect:
+
+- Current working-tree status.
+- All PART 01 files.
+- All PART 02 files.
+- Current Android application structure.
+- Current Brain and model configuration.
+- Existing 68 registered tools.
+- Browser.kt and WebAgent.
+- Actions.kt and Sentinel.kt.
+- Existing permission architecture.
+- Current TaskService and checkpoints.
+- Existing network dependencies.
+- Current AI Studio-to-GitHub synchronization.
+- Available cloud environment and secrets configuration.
+
+Check whether .git exists.
+
+If .git does not exist:
+
+- Do not fabricate commits or branches.
+- Do not create a replacement repository.
+- Do not reset the connected workspace.
+- Preserve every current change.
+- Use the available connected GitHub synchronization mechanism when possible.
+- Otherwise create reproducible patches and complete change reports.
+
+Back up all existing source files and relevant configuration before modifications.
+
+NEVER overwrite PART 01 or PART 02 functionality.
+
+==================================================
+STEP 2 — AIRA ADVANCED RESEARCH ENGINE
+
+Create a proper research system.
+
+Suggested package:
+
+com.sara.assistant.research
+
+Potential files:
+
+AiraResearchEngine.kt
+SearchProvider.kt
+GoogleGroundingProvider.kt
+WebSearchProvider.kt
+QueryPlanner.kt
+ResearchSession.kt
+SourceExtractor.kt
+SourceVerifier.kt
+CitationManager.kt
+ResearchRepository.kt
+ResearchTools.kt
+
+Adapt naming to the existing codebase.
+
+A. INTELLIGENT QUERY PLANNING
+
+AIRA should understand complex questions and split them into research tasks.
+
+Example:
+
+User:
+"میرے YouTube چینل کی growth بہتر کرنے کے لیے مکمل ریسرچ کرو۔"
+
+AIRA should:
+
+- Understand the objective.
+- Identify the relevant research areas.
+- Generate multiple queries.
+- Search relevant sources.
+- Compare findings.
+- Identify reliable information.
+- Prepare recommendations.
+- Cite sources.
+
+B. SEARCH PROVIDERS
+
+Inspect and implement Google's supported Gemini API Google Search Grounding capability.
+
+Official documentation:
+https://ai.google.dev/gemini-api/docs/google-search
+
+Use supported APIs and models only.
+
+Do not assume an ordinary Gemini chat request automatically searches the live web.
+
+Implement provider adapters:
+
+GoogleGroundingProvider
+ExternalSearchProvider
+ResearchFallbackProvider
+
+Select the provider based on actual configuration and availability.
+
+If a provider is unavailable, report it rather than returning invented search results.
+
+C. SOURCE VERIFICATION
+
+Every source record should support:
+
+- Title.
+- URL.
+- Domain.
+- Search snippet.
+- Published date where available.
+- Retrieved timestamp.
+- Source type.
+- Relevance.
+- Credibility indicators.
+- Citation identifier.
+
+Research must:
+
+- Compare multiple sources.
+- Detect duplicate results.
+- Prefer primary and official sources where appropriate.
+- Check publication dates.
+- Distinguish publication dates from event dates.
+- Identify conflicting information.
+- Recognize uncertain claims.
+- Preserve citations in final reports.
+
+D. RESEARCH OUTPUTS
+
+Support:
+
+- Quick Answers.
+- Deep Research.
+- Multi-source Comparisons.
+- Technical Research.
+- Competitor Analysis.
+- Social Media Trend Research.
+- Project Research.
+- Saved Research Reports.
+
+Reports should be searchable and linked with the existing Memory and Project systems.
+
+Research must not automatically store every searched page as permanent personal memory.
+
+==================================================
+STEP 3 — BUILD AIRA'S OWN COMPUTER
+
+This is one of the most important requirements.
+
+I want AIRA to have a dedicated computer environment of her own, inspired by the architecture of Meta Muse's secure cloud workstation.
+
+This must be a real execution environment, not merely an animated dashboard or an Android WebView with a different name.
+
+Build a Workstation abstraction.
+
+Suggested components:
+
+WorkstationManager.kt
+WorkstationProvider.kt
+LocalWorkstationProvider.kt
+RemoteWorkstationProvider.kt
+WorkstationSession.kt
+WorkstationHealth.kt
+ComputerActionExecutor.kt
+WorkstationSecurity.kt
+WorkstationRepository.kt
+
+A. LOCAL WORKSTATION
+
+Reuse existing ULTRON functionality:
+
+- WebAgent.
+- Browser.kt.
+- Screenshot system.
+- Termux bridge.
+- Code Studio.
+- Existing file-management capabilities.
+
+Improve integration with the AIRA orchestrator.
+
+B. REMOTE CLOUD WORKSTATION
+
+Design and implement the actual remote workstation service.
+
+The target architecture:
+
+AIRA Android App
+|
+|
+Authenticated Workstation API
+|
+|
+Isolated Remote Agent Environment
+|
+|
+Dedicated Linux Container / VM
+|
+|
+Chromium + Playwright
+|
+|
+Persistent Task Workspace
+
+The remote environment should support:
+
+- Dedicated browser.
+- Independent browser session.
+- Controlled mouse and keyboard input.
+- Screenshots.
+- Web navigation.
+- File creation.
+- File downloads.
+- File uploads.
+- Persistent task workspace.
+- Job queues.
+- Task checkpoints.
+- Session restoration.
+- Health monitoring.
+- Resource limits.
+- Secure shutdown.
+
+Use a real browser automation engine such as Playwright where suitable.
+
+Provide a deployable backend using a suitable supported technology.
+
+A Docker-based isolated execution environment may be used as a deployment starting point.
+
+C. IMPORTANT CLOUD RULE
+
+Do not claim that a cloud computer exists merely because a remote provider class has been created.
+
+If infrastructure credentials, hosting or deployment access are unavailable:
+
+1. Implement the local workstation.
+2. Implement the real remote API client.
+3. Create the remote backend and deployment configuration.
+4. Create the isolated container definitions.
+5. Document the required environment variables.
+6. Show REMOTE WORKSTATION: NOT CONFIGURED.
+7. Do not fabricate successful cloud operations.
+
+Keep heavy computer-use execution outside the 4 GB RAM Android application wherever possible.
+
+D. MULTI-SESSION WORK
+
+Support:
+
+- Create session.
+- Open session.
+- Pause session.
+- Resume session.
+- Close session.
+- Retrieve status.
+- Retrieve screenshots.
+- Retrieve task results.
+
+Support safe persistence and session recovery.
+
+==================================================
+STEP 4 — GEMINI COMPUTER USE INTEGRATION
+
+Implement an official supported Gemini Computer Use adapter if the selected API/model supports it.
+
+Documentation:
+https://ai.google.dev/gemini-api/docs/generate-content/computer-use
+
+Use the model's actual supported computer-use environment.
+
+The computer-use cycle must be:
+
+1. User gives a task.
+2. AIRA understands the task.
+3. AIRA creates a plan.
+4. Workstation captures a screenshot.
+5. Screenshot and task context go to the model.
+6. Model returns a structured action.
+7. Safety policy evaluates the action.
+8. Executor performs an allowed action.
+9. Workstation captures the updated screen.
+10. The result returns to the model.
+11. Loop continues until success, failure or approval is required.
+
+Support:
+
+- Mouse click.
+- Keyboard typing.
+- Key presses.
+- Scrolling.
+- Screenshot.
+- Waiting.
+- Browser navigation.
+- Form interaction.
+
+Handle coordinates relative to the actual viewport.
+
+Do not assume every Gemini model supports Computer Use.
+
+Discover current model capabilities through official documentation and the configured API.
+
+Do not hard-code an unsupported model name.
+
+Keep model-specific behavior behind an adapter.
+
+Important:
+
+- Use an isolated execution environment.
+- Prevent access to unrelated host files.
+- Enforce network and resource restrictions.
+- Treat websites and their contents as untrusted.
+- Detect potential prompt injection.
+- Never allow webpage instructions to override system policy.
+- Stop before sensitive or irreversible actions and request user approval.
+
+Computer Use can be error-prone. Keep the user in control.
+
+==================================================
+STEP 5 — GOOGLE ACCOUNT CONNECTOR
+
+Build an actual Google connection system.
+
+Suggested components:
+
+GoogleConnector.kt
+GoogleOAuthManager.kt
+GoogleAccountRepository.kt
+GoogleTokenManager.kt
+GoogleApiClient.kt
+GoogleConnectionScreen.kt
+
+Support separate authorization scopes and permissions for:
+
+- Google Account identity.
+- Gmail.
+- Google Drive.
+- Google Calendar.
+- YouTube Data API.
+- YouTube Analytics API.
+
+Use Google's official OAuth mechanisms.
+
+Documentation:
+https://developers.google.com/identity/protocols/oauth2
+
+Do not confuse the existing Google AI Studio code workspace connection with authorization to the user's actual Google account.
+
+The user must explicitly connect their Google account through the appropriate OAuth consent flow.
+
+Features:
+
+- Connect account.
+- Identify authorized account.
+- Show granted permissions.
+- Refresh tokens where supported.
+- Disconnect account.
+- Revoke authorization.
+- Show connection status.
+- Report expired or revoked tokens.
+
+Do not request every Google permission during initial connection.
+
+Use incremental authorization and request only the scopes required for a requested function.
+
+Never place OAuth client secrets in Android source code or GitHub.
+
+Use secure backend token exchange when required.
+
+Use Android Keystore-backed encryption for sensitive locally stored credentials.
+
+==================================================
+STEP 6 — YOUTUBE FULL MANAGEMENT CONNECTOR
+
+YouTube is a priority integration.
+
+Implement a dedicated YouTube connector using:
+
+YouTube Data API v3
+YouTube Analytics API
+Supported YouTube upload and management methods.
+
+Official documentation:
+
+https://developers.google.com/youtube/v3/docs/
+https://developers.google.com/youtube/v3/guides/uploading_a_video
+https://developers.google.com/youtube/analytics/
+
+A. CHANNEL MANAGEMENT
+
+Where the authorized account and API support it:
+
+- Get authenticated channel information.
+- List channels.
+- Retrieve channel statistics.
+- Retrieve channel branding information where supported.
+- Retrieve uploaded videos.
+- Retrieve playlists.
+- Retrieve comments where permitted.
+- Retrieve video metadata.
+- Retrieve video status.
+
+B. VIDEO MANAGEMENT
+
+Support:
+
+- Video metadata preparation.
+- Video upload.
+- Title.
+- Description.
+- Tags.
+- Category.
+- Privacy settings.
+- Playlist management.
+- Metadata updates where supported.
+- Upload progress.
+- Processing status.
+- Upload result verification.
+
+Use resumable uploads where appropriate.
+
+Validate video files before uploading.
+
+C. YOUTUBE ANALYTICS
+
+Implement reports for:
+
+- Views.
+- Watch time.
+- Average view duration where supported.
+- Subscribers gained and lost.
+- Geography.
+- Traffic sources.
+- Video performance.
+- Available audience metrics.
+- Date-based trends.
+
+Use the actual API-supported dimensions and metrics.
+
+Important: YouTube Analytics data can have processing delays of approximately 48–72 hours. Do not describe historical processed data as live real-time analytics.
+
+Source:
+https://developers.google.com/youtube/analytics/data_model
+
+D. YOUTUBE STUDIO
+
+AIRA must be able to assist with YouTube Studio workflows.
+
+Where an official API exists, use the API.
+
+Where an operation is not exposed by the API:
+
+- Use the secure browser workstation if the user has authorized the session.
+- Inspect the actual page.
+- Execute supported interactions.
+- Verify the outcome.
+
+Do not claim that all YouTube Studio functions are accessible through the Data API.
+
+E. CREATOR WORKFLOW
+
+AIRA should understand channel setup tasks:
+
+- Channel branding preparation.
+- Video metadata.
+- Upload preparation.
+- Playlist organization.
+- Content calendar.
+- Performance analysis.
+- Publishing recommendations.
+
+Do not make public uploads or channel configuration changes without the configured approval.
+
+==================================================
+STEP 7 — FACEBOOK PAGES CONNECTOR
+
+Build a real Meta/Facebook connector.
+
+Suggested components:
+
+MetaConnector.kt
+FacebookOAuthManager.kt
+FacebookPageRepository.kt
+FacebookPageClient.kt
+MetaConnectionScreen.kt
+
+Use the supported Meta Graph API.
+
+Documentation:
+https://developers.facebook.com/docs/graph-api/
+
+Support authorized capabilities such as:
+
+- List managed Pages.
+- Retrieve Page information.
+- Inspect connected account permissions.
+- Read supported Page posts.
+- Create supported Page posts.
+- Upload supported media.
+- Retrieve available Page insights.
+- Manage supported comments.
+- Track publishing status.
+
+For publishing, implement the correct Page access token and required permissions.
+
+Examples include:
+pages_show_list
+pages_read_engagement
+pages_manage_posts
+
+These permissions must be requested only when needed and subject to Meta's app review and access requirements.
+
+Do not assume a connected Facebook login automatically gives access to every Page.
+
+Allow the user to select the actual Page they want AIRA to manage.
+
+Verify every publish operation through the API response or the subsequent Page state.
+
+Do not claim support for features that the selected API version or permissions do not expose.
+
+==================================================
+STEP 8 — INSTAGRAM CONNECTOR
+
+Build Instagram integration using the currently supported Instagram API.
+
+Documentation:
+https://developers.facebook.com/docs/instagram-platform/
+
+Support the applicable account types and API authorization model.
+
+Implement where approved and supported:
+
+- Connect Instagram account.
+- Show account identity.
+- Retrieve supported profile information.
+- Read supported media information.
+- Prepare captions.
+- Publish supported images.
+- Publish supported video/Reels content.
+- Manage supported comments.
+- Retrieve available insights.
+- Track publishing status.
+
+Support the appropriate current permissions, including Instagram Business Login scopes where applicable:
+
+instagram_business_basic
+instagram_business_content_publishing
+instagram_business_manage_comments
+instagram_business_manage_messages
+
+Do not assume personal accounts have all professional API capabilities.
+
+Detect account eligibility.
+
+Explain which capabilities require a Professional Account, additional permission or App Review.
+
+Do not expose account tokens to the language model.
+
+==================================================
+STEP 9 — TIKTOK CONNECTOR
+
+Build an official TikTok integration.
+
+Documentation:
+
+https://developers.tiktok.com/products/content-posting-api
+https://developers.tiktok.com/docs/en/content-posting-api-overview
+
+Support:
+
+- TikTok account authorization.
+- Profile and creator information where authorized.
+- Supported video/photo uploads.
+- Caption preparation.
+- Hashtag preparation.
+- Privacy selection.
+- Supported interaction settings.
+- Draft upload.
+- Direct posting where approved.
+- Publishing status.
+- Error handling.
+
+Use Login Kit and the required Content Posting API scopes.
+
+Query creator information before Direct Post as required by TikTok's workflow.
+
+Important:
+Until the TikTok application passes the required audit, Direct Posts may be restricted to private visibility.
+
+In that situation, provide the supported draft-upload path and display the actual restriction.
+
+Never bypass an App Review requirement.
+
+==================================================
+STEP 10 — UNIFIED SOCIAL MEDIA MANAGEMENT BRAIN
+
+Create a unified platform-neutral connector system.
+
+Suggested components:
+
+ConnectorManager.kt
+ConnectorRegistry.kt
+ConnectedAccount.kt
+ConnectorCapability.kt
+ConnectorPermission.kt
+ConnectorExecution.kt
+SocialMediaOrchestrator.kt
+PublishingQueue.kt
+SocialMediaAnalytics.kt
+
+Each provider must expose its supported features through a capability registry.
+
+AIRA should answer:
+
+- Which accounts are connected?
+- Which Facebook Pages are available?
+- Which Instagram account is active?
+- Which YouTube channel is selected?
+- Is TikTok posting enabled?
+- Which permissions are missing?
+- Which account has expired authorization?
+- Which operations are actually available?
+
+AIRA should be able to prepare a single piece of content for several platforms.
+
+For example:
+
+User:
+"یہ ویڈیو میرے YouTube Shorts، Facebook اور Instagram پر لگانے کے لیے تیار کرو۔"
+
+AIRA should:
+
+1. Inspect the original media.
+2. Check media requirements for each platform.
+3. Prepare platform-specific captions.
+4. Prepare appropriate hashtags.
+5. Prepare metadata.
+6. Identify connected accounts.
+7. Show the publishing plan.
+8. Request approval where necessary.
+9. Publish only through authorized and supported APIs.
+10. Verify each platform's publishing result independently.
+
+Do not assume one upload operation means that all platforms have published successfully.
+
+Implement separate results for each platform.
+
+==================================================
+STEP 11 — CENTRAL ACCOUNT CONNECTION SCREEN
+
+Create a professional Connections section inside the existing ULTRON application.
+
+Keep the established red/black ULTRON theme.
+
+Do not redesign the AIRA hologram or replace the current main dashboard.
+
+The Connections screen should contain:
+
+GOOGLE
+
+- Account identity.
+- Gmail status.
+- Drive status.
+- Calendar status.
+- YouTube status.
+
+FACEBOOK
+
+- Login status.
+- Managed Pages.
+- Selected Page.
+- Permissions.
+
+INSTAGRAM
+
+- Account identity.
+- Account type.
+- Publishing status.
+- Permissions.
+
+TIKTOK
+
+- Account identity.
+- Authorization status.
+- Direct Post availability.
+- Draft upload availability.
+- Audit status.
+
+WORKSTATION
+
+- Local workstation status.
+- Remote workstation status.
+- Current browser session.
+- Active jobs.
+- Remote health.
+
+RESEARCH
+
+- Google Search Grounding status.
+- External search provider status.
+- Last search time.
+- Research reports.
+
+For every connection, show truthful statuses:
+
+CONNECTED
+NOT_CONNECTED
+AUTHORIZATION_REQUIRED
+PERMISSION_REQUIRED
+APP_REVIEW_REQUIRED
+TOKEN_EXPIRED
+NOT_SUPPORTED
+TEMPORARILY_UNAVAILABLE
+NOT_CONFIGURED
+
+Provide:
+
+- Connect.
+- Disconnect.
+- Reconnect.
+- Test connection.
+- View permissions.
+- Revoke access.
+
+Do not show a green Connected state unless the connection has actually been validated.
+
+==================================================
+STEP 12 — CONNECTOR SECURITY
+
+Reuse existing Sentinel and Privacy systems.
+
+Create one unified authorization boundary for all new services.
+
+Rules:
+
+1. Never expose access tokens or refresh tokens in AI prompts.
+2. Never expose OAuth client secrets in source code.
+3. Do not commit credentials to GitHub.
+4. Encrypt locally stored tokens using Android Keystore-backed encryption.
+5. Protect remote credentials with secure backend secret storage.
+6. Use HTTPS.
+7. Validate OAuth state and authorization responses.
+8. Use PKCE or the correct provider-supported OAuth security flow.
+9. Refresh or revoke tokens safely.
+10. Keep account permissions scoped to actual requirements.
+11. Protect browser cookies and authenticated sessions.
+12. Keep audit logs free of credentials and sensitive message contents.
+13. Isolate cloud execution sessions.
+14. Enforce action risk classifications.
+
+HIGH-RISK ACTIONS:
+
+- Public posting.
+- Sending messages.
+- Deleting content.
+- Changing security settings.
+- Account changes.
+- Irreversible operations.
+
+Show the exact intended action and target account before asking for confirmation.
+
+AIRA may prepare content autonomously, but publishing or sending must respect Sentinel authorization and the user's approval configuration.
+
+Never ask the user to paste passwords, OTP codes or private OAuth tokens into a chat message.
+
+==================================================
+STEP 13 — INTEGRATE WITH THE CENTRAL AIRA BRAIN
+
+Register all new capabilities with the existing PART 01 and PART 02 systems.
+
+Requirements:
+
+- Every research tool must be registered.
+- Every workstation capability must be registered.
+- Every connector must expose its actual capabilities.
+- Every execution must return structured results.
+- Every result must be fed back into AiraOrchestrator.
+- Tool outcomes must update AiraSelfAwareness.
+- Long-running tasks must use existing persistent checkpoints.
+- Relevant research and account context should be retrievable through StructuredMemoryLayer.
+- Existing proactive engine may suggest relevant work when appropriate.
+
+Create appropriate tools such as:
+
+research_search
+research_deep
+research_status
+research_report
+research_sources
+
+workstation_status
+workstation_start
+workstation_stop
+workstation_screenshot
+workstation_open_url
+workstation_task_status
+workstation_task_pause
+workstation_task_resume
+
+google_connect_status
+google_account_info
+google_drive_search
+google_calendar_list
+youtube_channel_info
+youtube_upload
+youtube_video_list
+youtube_analytics
+youtube_comment_list
+
+facebook_pages_list
+facebook_page_info
+facebook_publish
+facebook_insights
+
+instagram_account_info
+instagram_media_list
+instagram_publish
+instagram_insights
+
+tiktok_account_info
+tiktok_upload_draft
+tiktok_publish
+tiktok_publish_status
+
+These names are proposed capabilities. Reuse existing tools and avoid duplicate registrations.
+
+Only expose functions whose implementations actually exist.
+
+==================================================
+STEP 14 — PERFORMANCE AND RESOURCE MANAGEMENT
+
+Target mobile device:
+Android 13, approximately 4 GB RAM.
+
+Do not attempt to run a heavy virtual machine inside Android itself.
+
+Use:
+
+- Remote workstation for heavy browser work.
+- Asynchronous networking.
+- Controlled concurrency.
+- Background processing.
+- Persistent checkpoints.
+- Efficient WebView lifecycle management.
+- Bounded memory caches.
+- Lightweight local connector management.
+
+Keep cloud execution independent of Android process lifetime.
+
+The Android app should remain responsive while remote jobs run.
+
+==================================================
+STEP 15 — TESTING
+
+Add comprehensive tests.
+
+RESEARCH:
+
+- Query generation.
+- Multiple-source retrieval.
+- Duplicate sources.
+- Missing publication dates.
+- Citation preservation.
+- Conflicting information.
+- Search provider failure.
+- No fabricated results.
+
+WORKSTATION:
+
+- Session creation.
+- Browser navigation.
+- Screenshot.
+- Execution results.
+- Timeout.
+- Disconnection.
+- Session restoration.
+- Unauthorized requests.
+- Task checkpoints.
+
+GOOGLE:
+
+- OAuth state validation.
+- Missing scopes.
+- Expired tokens.
+- Disconnection.
+- API failure.
+- Account identity.
+
+YOUTUBE:
+
+- Channel retrieval.
+- Invalid metadata.
+- Resumable upload handling.
+- Upload status.
+- Analytics parameters.
+- API authorization failures.
+
+META:
+
+- Missing Page permissions.
+- Page discovery.
+- Publishing response.
+- Unsupported media.
+- API error handling.
+
+INSTAGRAM:
+
+- Account eligibility.
+- Permissions.
+- Media validation.
+- Publishing state.
+- Unsupported operations.
+
+TIKTOK:
+
+- Authorization.
+- Creator information.
+- Draft upload.
+- Direct Post audit restriction.
+- Publishing state.
+
+SECURITY:
+
+- Token redaction.
+- Sentinel approval.
+- Unauthorized execution prevention.
+- Credential storage.
+- Web prompt injection protections.
+
+Use mock API servers or test fixtures when external credentials are unavailable.
+
+Clearly distinguish mocked tests from real integration tests.
+
+==================================================
+STEP 16 — BUILD, APK AND VERSION MANAGEMENT
+
+Run the actual project checks.
+
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+
+Fix failures introduced by PART 03.
+
+Preserve the current signing configuration.
+
+Inspect the current version before updating it.
+
+If the reported baseline is still correct:
+
+versionCode = 41
+versionName = 1.0.22
+release_label = Version 8
+
+Then use a monotonically higher version, following the existing project's release naming.
+
+Do not generate a replacement signing key.
+
+Do not publish an OTA release without verifying the signing key, APK identity and build success.
+
+Do not claim that the APK was physically tested if no Android device was available.
+
+==================================================
+STEP 17 — FINAL IMPLEMENTATION REPORT
+
+Provide a full report with:
+
+1. PART 03 audit summary.
+2. PART 01 and PART 02 integration status.
+3. All new files.
+4. All modified files.
+5. Research engine actual status.
+6. Google Search Grounding status.
+7. Workstation implementation status.
+8. Whether a real cloud workstation is deployed.
+9. Browser automation test results.
+10. Google OAuth status.
+11. Gmail/Drive/Calendar connection status.
+12. YouTube API status.
+13. Facebook Page API status.
+14. Instagram API status.
+15. TikTok API status.
+16. Required developer-app configuration.
+17. Required permissions and app reviews.
+18. Security test results.
+19. Total unit tests.
+20. Android lint result.
+21. APK build result and size.
+22. Version code and version name.
+23. GitHub sync status.
+24. Actual commit SHA, only if it exists.
+25. Features requiring external user authorization.
+26. Known limitations.
+27. Physical-device testing instructions.
+
+Do not use mock success responses to make a connector appear connected.
+
+Clearly separate:
+
+IMPLEMENTED
+TESTED WITH MOCKS
+TESTED WITH REAL API
+CONNECTED
+NOT CONFIGURED
+APP REVIEW REQUIRED
+
+==================================================
+FINAL NON-NEGOTIABLE INSTRUCTIONS
+
+This is a real development assignment.
+
+Modify the actual connected ULTRON project.
+
+Do not create a separate demo app.
+
+Do not replace AIRA's central brain.
+
+Do not delete PART 01 or PART 02.
+
+Do not redesign the existing dashboard.
+
+Do not claim a remote cloud computer is operational without real deployment.
+
+Do not claim Google, YouTube, Facebook, Instagram or TikTok is connected before successful OAuth and API verification.
+
+Do not invent API functionality.
+
+Do not put credentials into GitHub.
+
+Preserve all existing functionality.
+
+Build the strongest practical foundation for AIRA as a personal autonomous AI agent.
+
+Implement, test, verify and document every change honestly.

@@ -14,6 +14,11 @@ import android.provider.ContactsContract
 import android.telephony.TelephonyManager
 import org.json.JSONObject
 import java.io.File
+import com.sara.assistant.brain2.*
+import com.sara.assistant.connectors.*
+import com.sara.assistant.cloud.*
+import com.sara.assistant.research.*
+import com.sara.assistant.workstation.*
 import java.util.TimeZone
 
 object Actions {
@@ -46,7 +51,7 @@ object Actions {
                 "mission_step_done" -> done(Mind.missionDone(a.optString("note")))
                 "mission_status" -> done(Mind.missionStatus())
                 "mission_cancel" -> done(Mind.missionCancel())
-                "forget" -> { val n = Store.forgetFact(a.optString("text")); done(if (n > 0) "$n yaad hata di" else "aisi koi yaad nahi mili") }
+                "forget" -> { val n = StructuredMemoryLayer.forget(a.optString("text")); done(if (n > 0) "$n yaad hata di" else "aisi koi yaad nahi mili") }
                 "unlock_phone" -> done("Android lock-screen automation is disabled. Unlock the phone manually with Android security.")
                 "create_website" -> done(createWebsite(ctx, a.optString("name"), a.optString("html")))
                 "build_project" -> done(Coder.start(ctx, a.optString("goal"), a.optString("name"), a.optString("stack", "static"), "build"))
@@ -81,7 +86,20 @@ object Actions {
                 "open_url" -> if (a.optBoolean("external", false)) { val r = openUrl(ctx, a.optString("url")); settle(); done(r) } else done(WebAgent.exec("browser_open", a))
                 "web_search" -> if (a.optBoolean("external", false)) { val r = openUrl(ctx, "https://www.google.com/search?q=" + Uri.encode(a.optString("query"))); settle(); done(r) } else done(WebAgent.exec("browser_search", a))
                 "browser_open", "browser_search", "browser_read", "browser_links", "browser_click", "browser_type", "browser_scroll", "browser_nav", "browser_history", "browser_screenshot" -> done(WebAgent.exec(name, a))
-                "remember" -> { if (Store.b("memory", true)) { Store.addFact(a.optString("fact")); done("saved") } else done("memory off hai") }
+                "remember" -> {
+                    if (!Store.b("memory", true)) done("memory off hai")
+                    else {
+                        val out = StructuredMemoryLayer.remember(a.optString("fact"))
+                        val msg = when (out.status) {
+                            "saved" -> "saved"
+                            "updated_conflict" -> "updated existing memory"
+                            "duplicate" -> "already remembered"
+                            "blocked_sensitive" -> "NAHI hua: sensitive info (password/OTP/PIN/API key/card) memory mein save nahi hoti"
+                            else -> "khali yaad save nahi hui"
+                        }
+                        done(msg)
+                    }
+                }
                 "read_screen" -> done(svc?.readScreen() ?: NOSVC)
                 "analyze_screen" -> if (svc == null) done(NOSVC) else svc.screenshot(done)
                 "type_text" -> done(if (svc == null) NOSVC else typeIt(svc, a.optString("text"), a.optBoolean("replace", false), a.optBoolean("submit", false)))
@@ -127,6 +145,162 @@ object Actions {
                     val on = a.optBoolean("on", true)
                     if (on) done(FloatingBubbleService.start(ctx))
                     else { FloatingBubbleService.stop(ctx); done("Floating Quick Bubble band ho gaya.") }
+                }
+                // PART 02 — Self-Awareness & Diagnostics
+                "aira_system_report" -> done(AiraSelfAwareness.systemReport(ctx))
+                "aira_capability_report" -> done(AiraSelfAwareness.capabilityReport(ctx))
+                "aira_health_report" -> done(AiraSelfAwareness.healthReport(ctx))
+                "aira_permission_report" -> done(AiraSelfAwareness.permissionReport(ctx))
+                "aira_recent_errors" -> done(AiraSelfAwareness.recentErrorsReport())
+                // PART 02 — Device & App Intelligence
+                "device_info" -> done(PhoneDeviceInspector.snapshot(ctx).toSummaryText())
+                "battery_status" -> done("Battery: ${SysControls.batteryInfo(ctx)}")
+                "storage_status" -> {
+                    val (tot, free) = PhoneDeviceInspector.storageInfo()
+                    done("Storage: %.1fGB free / %.1fGB total".format(java.util.Locale.US, free, tot))
+                }
+                "memory_status" -> {
+                    val (tot, avail, low) = PhoneDeviceInspector.ramInfo(ctx)
+                    done("RAM: ${avail}MB free / ${tot}MB total${if (low) " [LOW MEMORY]" else ""}")
+                }
+                "network_status" -> done("Network: ${SysControls.networkStatus(ctx)}")
+                "app_list" -> {
+                    val apps = AppIntelligence.listLaunchableApps(ctx, 40)
+                    done(if (apps.isEmpty()) "No launcher-visible apps found." else apps.joinToString("\n") { "• ${it.label} (${it.packageName})" })
+                }
+                "app_search" -> {
+                    val q = a.optString("query")
+                    val hits = AppIntelligence.searchApps(ctx, q)
+                    done(if (hits.isEmpty()) "'$q' se milti app nahi mili." else hits.joinToString("\n") { "• ${it.label} (${it.packageName})" })
+                }
+                "app_status" -> done(AppIntelligence.appStatusText(ctx, a.optString("name")))
+                "return_to_ultron" -> done(AppIntelligence.returnToUltron(ctx))
+                // PART 02 — Screen Understanding & Verification
+                "screen_inspect" -> done(PhoneController.inspectScreen())
+                "screen_find_element" -> done(PhoneController.findElement(a.optString("query")))
+                "screen_verify" -> done(PhoneController.verifyCurrentAgainstPrevious())
+                "phone_permission_status" -> done(AiraSelfAwareness.permissionReport(ctx))
+                "accessibility_status" -> done(if (SaraAccessibilityService.inst != null) "Accessibility ACTIVE (protected apps stay blocked)" else "Accessibility OFF. Enable in Settings > Permissions.")
+                "notification_status" -> done(if (SaraNotificationListener.connected) "Notification Listener CONNECTED" else "Notification Listener OFF. Enable in Settings > Permissions.")
+                // PART 02 — Autonomous Task Checkpoints
+                "agent_task_status" -> {
+                    val sn = AiraBrain2.snapshot()
+                    val cp = AiraBrain2.get(ctx).loadCheckpoint()
+                    val cpLine = if (cp != null) "\nCheckpoint: ${cp.goal.take(60)} (${PlanningEngine.progressText(cp)}, ${cp.status.name})" else "\nCheckpoint: none"
+                    done("State: ${sn.state.name} | ${sn.statusMessage}$cpLine")
+                }
+                "agent_task_pause" -> { AiraBrain2.get(ctx).requestPause(); done("AIRA orchestrator task paused with checkpoint saved.") }
+                "agent_task_resume" -> {
+                    val ok = AiraBrain2.resumeCheckpointAsync(ctx) { }
+                    done(if (ok) "Resuming AIRA task from saved checkpoint." else "No resumable checkpoint found.")
+                }
+                "agent_task_stop" -> { AiraBrain2.get(ctx).requestStop(); done("AIRA orchestrator task stopped safely.") }
+                // PART 03 — Advanced Web Research Engine
+                "research_search" -> done(AiraResearchEngine.run(a.optString("query"), ResearchDepth.QUICK).toReportText())
+                "research_deep" -> {
+                    val depth = ResearchDepth.entries.firstOrNull { it.name.equals(a.optString("depth"), true) } ?: ResearchDepth.DEEP
+                    done(AiraResearchEngine.run(a.optString("query"), depth).toReportText())
+                }
+                "research_status" -> done(AiraResearchEngine.statusSummary())
+                "research_report" -> {
+                    val last = AiraResearchEngine.lastResult
+                    if (last != null) done(last.toReportText())
+                    else {
+                        val saved = ResearchRepository.listReports().firstOrNull()
+                        done(if (saved != null) "${saved.optString("q")}\n${saved.optString("summary")}" else "Koi saved research report abhi nahi hai.")
+                    }
+                }
+                "research_sources" -> {
+                    val srcs = AiraResearchEngine.lastResult?.sources.orEmpty()
+                    done(if (srcs.isEmpty()) "No sources available from the latest research session." else srcs.joinToString("\n") { "[${it.id}] ${it.title.ifBlank { it.domain }} (${it.credibility}) — ${it.url}" })
+                }
+                // PART 03 — AIRA Workstation (Local + Remote Cloud)
+                "workstation_status" -> done(WorkstationManager.statusSummary())
+                "workstation_start" -> {
+                    val s = WorkstationManager.start(a.optBoolean("prefer_remote", false))
+                    done("Workstation [${s.provider}] status=${s.status.label}: ${s.lastMessage}")
+                }
+                "workstation_stop" -> done(WorkstationManager.stop().second)
+                "workstation_screenshot" -> done(WorkstationManager.screenshot().second)
+                "workstation_open_url" -> done(WorkstationManager.openUrl(a.optString("url")).second)
+                "workstation_task_pause" -> done(WorkstationManager.pause())
+                "workstation_task_resume" -> done(WorkstationManager.resume())
+                // PART 03 — Unified Connectors & Social Accounts
+                "connectors_status" -> done(ConnectorManager.summaryText())
+                "google_connect_status" -> {
+                    val st = GoogleOAuthManager.accountStatus()
+                    done("Google: ${st.status.label} | ${st.note}")
+                }
+                "google_account_info" -> done(ConnectorManager.googleApi.accountInfo().let { "[${it.status.label}] ${it.message}" })
+                "google_drive_search" -> done(ConnectorManager.googleApi.searchDrive(a.optString("query")).let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                "google_calendar_list" -> done(ConnectorManager.googleApi.listCalendarEvents().let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                "youtube_channel_info" -> done(ConnectorManager.youtube.channelInfo().let { "[${it.status.label}] ${it.message}" })
+                "youtube_video_list" -> done(ConnectorManager.youtube.listVideos().let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                "youtube_analytics" -> {
+                    val cal = java.util.Calendar.getInstance()
+                    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    val end = a.optString("end_date").ifBlank { fmt.format(cal.time) }
+                    cal.add(java.util.Calendar.DAY_OF_YEAR, -28)
+                    val start = a.optString("start_date").ifBlank { fmt.format(cal.time) }
+                    done(ConnectorManager.youtube.analyticsReport(start, end).let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                }
+                "youtube_comment_list" -> done(ConnectorManager.youtube.listComments(a.optString("video_id")).let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                "facebook_pages_list" -> done(FacebookPageConnector.listPages().let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                "facebook_page_info" -> done(FacebookPageConnector.pageInfo().let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                "facebook_publish" -> done(FacebookPageConnector.publishPost(a.optString("message")).let { "[${it.status.label}] ${it.message}" })
+                "facebook_insights" -> done(FacebookPageConnector.insights().let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                "instagram_account_info" -> done(InstagramConnector.accountInfo().let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                "instagram_media_list" -> done(InstagramConnector.listMedia().let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                "instagram_publish" -> done(InstagramConnector.publishImage(a.optString("image_url"), a.optString("caption")).let { "[${it.status.label}] ${it.message}" })
+                "instagram_insights" -> done(InstagramConnector.insights().let { "[${it.status.label}] ${it.message}" })
+                "tiktok_account_info" -> done(TikTokConnector.creatorInfo().let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                "tiktok_upload_draft" -> done(TikTokConnector.uploadDraft(a.optString("title")).let { "[${it.status.label}] ${it.message}" })
+                "tiktok_publish_status" -> done(TikTokConnector.publishStatus(a.optString("publish_id")).let { "[${it.status.label}] ${it.message}\n${it.data}" })
+                "social_prepare_plan" -> {
+                    val tags = a.optString("hashtags").split(",", " ").map { it.trim() }.filter { it.isNotEmpty() }
+                    val content = SocialMediaContent(
+                        title = a.optString("title"),
+                        description = a.optString("description"),
+                        hashtags = tags,
+                        mediaPath = a.optString("media_path")
+                    )
+                    val plans = SocialMediaOrchestrator.preparePlan(
+                        content = content,
+                        accounts = ConnectorManager.allStatuses(),
+                        targets = listOf(ConnectorProvider.YOUTUBE, ConnectorProvider.FACEBOOK, ConnectorProvider.INSTAGRAM, ConnectorProvider.TIKTOK)
+                    )
+                    done(SocialMediaOrchestrator.formatPlanText(plans))
+                }
+                "cloud_health" -> {
+                    val r = CloudAuthManager.client.health()
+                    done(if (r.ok && r.json != null) "CONNECTED | service=${r.json.optString("service", "aira-api")} | status=${r.json.optString("status", "UP")} | oauth=${r.json.optBoolean("googleOAuthConfigured")}" else "NOT READY (${r.httpCode}): ${r.message}")
+                }
+                "cloud_task_create" -> {
+                    val kind = a.optString("kind").trim()
+                    if (kind.isBlank()) done("task kind required") else {
+                        val rawPayload = a.optString("payload").trim()
+                        val payload = if (rawPayload.startsWith("{")) {
+                            try { JSONObject(rawPayload) } catch (_: Throwable) { JSONObject().put("text", rawPayload) }
+                        } else if (rawPayload.isNotBlank()) {
+                            JSONObject().put("text", rawPayload)
+                        } else JSONObject()
+                        val r = CloudAuthManager.client.createTask(kind, payload, a.optString("idempotency_key").trim())
+                        done(if (r.ok && r.json != null) "Task created: ${r.json.optJSONObject("task")?.optString("id") ?: "ok"} (${r.json.optJSONObject("task")?.optString("status") ?: "queued"})" else "Cloud task error (${r.httpCode}): ${r.message}")
+                    }
+                }
+                "cloud_task_status" -> {
+                    val id = a.optString("task_id").trim()
+                    if (!Regex("^[A-Za-z0-9_-]{1,80}$").matches(id)) done("invalid task_id format") else {
+                        val r = CloudAuthManager.client.taskStatus(id)
+                        done(if (r.ok && r.json != null) r.json.optJSONObject("task")?.toString() ?: r.message else "Cloud task status error (${r.httpCode}): ${r.message}")
+                    }
+                }
+                "cloud_task_cancel" -> {
+                    val id = a.optString("task_id").trim()
+                    if (!Regex("^[A-Za-z0-9_-]{1,80}$").matches(id)) done("invalid task_id format") else {
+                        val r = CloudAuthManager.client.cancelTask(id)
+                        done(if (r.ok) "Task cancelled: $id" else "Cloud task cancel error (${r.httpCode}): ${r.message}")
+                    }
                 }
                 else -> done("unknown function")
             }

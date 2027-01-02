@@ -1,0 +1,1213 @@
+PROJECT: ULTRON / AIRA
+MISSION: FINAL CLOUD BACKEND COMPLETION, SECURITY HARDENING,
+ANDROID INTEGRATION, FULL TESTING, AND PRODUCTION READINESS.
+
+IMPORTANT:
+This is an execution task, not a planning-only task.
+Do not merely create a roadmap or tell me what should be done.
+Inspect the actual workspace, implement the required changes,
+run all available checks, fix failures, and prepare the complete
+project for a later controlled production deployment.
+
+Do not split the work into small user-facing phases.
+Execute the entire scope in one continuous task wherever the
+environment permits.
+
+If the environment imposes a hard execution or context limit,
+save a detailed progress ledger and continue from that ledger.
+Never silently abandon unfinished work.
+
+============================================================
+1. PROJECT IDENTITY AND NON-NEGOTIABLE RULES
+============================================================
+
+Android application:
+ULTRON
+
+AI identity:
+AIRA
+
+GitHub repository:
+https://github.com/usmanmaherak47-ship-it/ULTRON-Assistant-App-2
+
+Existing Android application ID:
+com.sara.assistant
+
+The application may contain legacy internal names.
+Do not perform a risky package/application ID migration.
+
+Preserve the existing:
+- Android application structure.
+- Main dashboard and UI.
+- AIRA hologram and visual effects.
+- Existing voice functionality.
+- Existing AIRA Brain 2.0.
+- Structured memory and recall.
+- Planning and orchestration.
+- Tool registry.
+- Sentinel approval system.
+- Phone intelligence.
+- Proactive intelligence.
+- Existing local features.
+- APK build and release workflows.
+
+Do not rebuild the AI brain from scratch.
+Do not replace working components with mock implementations.
+Do not delete features simply to make tests pass.
+Do not introduce duplicate memory, planning, tool, or approval systems.
+
+The existing Android application must continue to work in local
+mode when the cloud backend is unavailable.
+
+Cloud functionality must remain safely feature-flagged.
+Do not make the app dependent on a deployed cloud service merely
+to open the dashboard or use existing local functionality.
+
+Never expose:
+- Passwords.
+- API keys.
+- OAuth client secrets.
+- Access tokens.
+- Refresh tokens.
+- Private signing keys.
+- Service account credentials.
+
+Never place real secrets in source code, Git history, logs,
+screenshots, test output, documentation, or example files.
+
+Do not invent successful builds, tests, commits, deployments,
+OAuth connections, or platform integrations.
+
+============================================================
+2. FIRST: ACTUAL WORKSPACE DISCOVERY AND BACKUP
+============================================================
+
+Before modifying anything:
+
+A. Inspect the complete current workspace.
+B. Identify the actual project root.
+C. Inspect the Android project and all cloud-backend files.
+D. Inspect Terraform, Dockerfiles, GitHub Actions, documentation,
+   OAuth implementation, connector implementations, and tests.
+E. Compare actual files with previous implementation reports.
+F. Do not assume that a previously reported feature actually
+   exists or works. Verify it in the source code.
+
+Inspect these areas where present:
+
+- app/
+- cloud/
+- cloud-backend/
+- workstation-backend/
+- infra/terraform/
+- .github/workflows/
+- docs/
+- gradle/
+- AndroidManifest.xml
+- ToolRegistry
+- Sentinel
+- SecureVault
+- CloudBackendClient
+- CloudAuthManager
+- CloudBackendScreen
+- MainActivity
+- ConnectionsHub
+
+Before changes:
+
+1. Record the workspace path.
+2. Record Git branch, status, remote, and latest commit if Git exists.
+3. Create a complete recoverable backup of every file that may change.
+4. Create a change inventory.
+5. Record existing build and test status where possible.
+
+If .git is missing, do not fabricate a branch, remote, commit,
+or successful GitHub synchronization.
+
+If GitHub integration or authenticated Git access is available,
+verify the repository identity before using it.
+
+Use a dedicated feature branch, never overwrite the main branch.
+Push only if valid authenticated repository access exists.
+Otherwise prepare a complete patch or archive and clearly report
+that remote synchronization remains unverified.
+
+============================================================
+3. COMPLETE ALL PREVIOUSLY IDENTIFIED BLOCKERS
+============================================================
+
+A previous pre-deployment audit identified critical blockers.
+Verify and resolve each one.
+
+BLOCKER 1 — FIRESTORE QUERY CORRECTNESS
+
+Inspect FirestoreRestStore.findOneByField() and all related
+document lookup operations.
+
+The previous implementation may scan only a limited number
+of documents, such as the first 100.
+
+Replace collection scanning with correct structured Firestore
+queries, including pagination where required.
+
+Requirements:
+- Correct query filters.
+- Correct pagination.
+- Proper document path handling.
+- Tenant/user isolation.
+- No cross-user data leakage.
+- No reliance on the first page only.
+- Correct error handling.
+- Regression tests with more than 100 records.
+- Tests where the matching document is after record 100.
+- Tests for empty, missing, and duplicate results.
+
+BLOCKER 2 — SECRET MANAGER WIRING
+
+Inspect every Secret Manager secret and every backend service.
+
+Expected secret names include:
+
+aira-<env>-google-oauth-client-secret
+aira-<env>-gemini-api-key
+aira-<env>-openrouter-api-key
+aira-<env>-meta-app-secret
+aira-<env>-tiktok-client-secret
+aira-<env>-browser-worker-token
+
+Verify that each secret is:
+- Required only by the services that need it.
+- Available through the correct runtime identity.
+- Never exposed to Android.
+- Never logged.
+- Never included in Docker image layers.
+- Never written to Terraform state as plaintext.
+- Never printed in deployment output.
+
+Do not grant every service access to every secret.
+
+Implement least-privilege secret access and clearly document
+which service consumes each secret.
+
+If a connector is not implemented yet, do not expose a fake
+working status or unnecessarily load its secrets.
+
+BLOCKER 3 — OAUTH BOOTSTRAP AND PUBLIC URL
+
+Review:
+- PUBLIC_BASE_URL
+- GOOGLE_OAUTH_CLIENT_ID
+- GOOGLE_OAUTH_CLIENT_SECRET
+- OAuth callback URL
+- OAuth state
+- PKCE
+- nonce
+- callback ticket
+- session creation
+- token refresh
+- logout
+- token revocation
+
+The deployment must support a safe two-stage bootstrap.
+
+Stage A:
+Deploy or prepare the API without enabling OAuth callbacks
+that depend on an unknown Cloud Run URL.
+
+Stage B:
+After the real API URL exists, configure the exact public URL,
+Google OAuth client ID, callback URL, and required secrets.
+
+OAuth must fail closed when configuration is missing or invalid.
+
+Do not use placeholder callback URLs as real production URLs.
+
+Validate redirect URIs against a strict allow-list.
+Prevent open redirects and callback manipulation.
+
+Ensure authorization codes and callback tickets are single-use
+and short-lived.
+
+Ensure OAuth state and PKCE values are validated.
+
+Do not return Google refresh tokens to the Android application.
+
+Google refresh tokens must remain server-side and be protected
+by the selected encryption architecture.
+
+Implement safe token refresh, rotation, reuse detection,
+revocation, and concurrent-refresh handling.
+
+Do not silently accept an invalid or expired session.
+
+BLOCKER 4 — CLOUD TASKS OIDC SECURITY
+
+Inspect the Cloud Tasks queue and dispatcher.
+
+The dispatcher must reject requests when:
+- OIDC token is missing.
+- Token signature is invalid.
+- Audience is missing.
+- Expected audience is missing.
+- Issuer is invalid.
+- Service account identity is incorrect.
+- Token is expired.
+
+Never skip audience validation when DISPATCHER_URL is empty.
+
+Configure the correct task identity and least-privilege roles.
+
+Verify:
+- Cloud Tasks service agent requirements.
+- Dispatcher service account.
+- API service account.
+- Service Account User permissions.
+- Cloud Run Invoker permissions.
+- OIDC audience configuration.
+
+Add tests that prove missing or incorrect OIDC configuration
+does not permit execution.
+
+BLOCKER 5 — PRIVATE BROWSER WORKER CONNECTIVITY
+
+Review the private workstation/browser worker.
+
+The dispatcher must reach the internal worker through a
+documented, secure private networking path.
+
+Evaluate the correct Cloud Run internal ingress and VPC
+connectivity design for the selected architecture.
+
+Do not accidentally expose the worker publicly.
+
+Separate authentication credentials:
+
+- Cloud Run service identity must use the supported
+  Cloud Run identity-token mechanism.
+- The application-level browser worker token must use
+  X-Workstation-Token.
+
+Where supported, use:
+X-Serverless-Authorization: Bearer <Google identity token>
+
+Do not mix the Cloud Run identity token and the private
+application worker token in the same Authorization header.
+
+Verify actual header behavior and networking assumptions.
+Do not simply assume that internal-only Cloud Run services
+can be reached without the required routing configuration.
+
+Add tests for:
+- Missing worker token.
+- Invalid worker token.
+- Missing identity token.
+- Wrong audience.
+- Unauthenticated dispatcher.
+- Unauthorized worker access.
+
+BLOCKER 6 — ARTIFACT REGISTRY CONSISTENCY
+
+The previous audit identified inconsistent repository names:
+- Workflow: aira
+- Documentation: aira-containers
+- Terraform: resource may be missing.
+
+Choose one canonical repository name.
+
+Ensure that:
+- Terraform creates the repository.
+- GitHub deployment uses that exact repository.
+- Docker image paths use the same name.
+- Documentation matches.
+- Region and project variables are consistent.
+
+Do not leave deployment workflows pointing to nonexistent
+Artifact Registry resources.
+
+BLOCKER 7 — GITHUB WORKLOAD IDENTITY FEDERATION
+
+Inspect the GitHub Actions Workload Identity Federation setup.
+
+Verify:
+- Correct provider resource.
+- Correct workload identity pool.
+- Repository restrictions.
+- Branch/environment restrictions.
+- Correct GitHub OIDC claims.
+- Correct deployer service account.
+- Least-privilege IAM roles.
+
+Grant only the permissions required for the intended deployment.
+
+Do not use a permanent service account JSON key when
+Workload Identity Federation is available.
+
+Verify Artifact Registry permissions, Cloud Run permissions,
+and service-account impersonation permissions.
+
+Do not grant broad Owner or Editor access to solve an IAM error.
+
+BLOCKER 8 — STAGING AND PRODUCTION ISOLATION
+
+Prepare strict separation between:
+- Staging GCP project.
+- Production GCP project.
+
+Do not assume that two environments can safely share the
+same default Firestore database.
+
+Keep their:
+- Firestore database.
+- Storage bucket.
+- KMS keys.
+- Secret Manager secrets.
+- Cloud Tasks queue.
+- Cloud Run services.
+- Artifact Registry.
+- Service accounts.
+- OAuth callback configuration.
+
+isolated according to the chosen architecture.
+
+Use variables and environment-specific configuration.
+Do not hardcode the actual project ID.
+
+BLOCKER 9 — NODE VERSION AND TYPESCRIPT EXECUTION
+
+Inspect package.json, lockfiles, runtime commands,
+Dockerfiles, and all TypeScript source files.
+
+The earlier audit identified a possible mismatch between the
+declared minimum Node version and native TypeScript execution.
+
+Select one reliable and reproducible strategy:
+
+Option A:
+Use a supported Node runtime version with the required
+native TypeScript stripping behavior.
+
+Option B:
+Compile TypeScript to JavaScript during the build.
+
+Choose the more reliable option for Cloud Run.
+
+Pin and document the minimum Node version.
+Ensure Docker and GitHub Actions use compatible versions.
+
+Do not depend on an experimental or unsupported runtime behavior
+without validating it.
+
+BLOCKER 10 — BROWSER WORKER PORT AND HEALTH CHECK
+
+Inspect:
+- Docker HEALTHCHECK.
+- Cloud Run PORT.
+- Worker server listen configuration.
+- Health endpoint.
+- Docker startup command.
+
+Ensure the health check uses the actual configured port.
+
+The service must listen on the port expected by its runtime.
+Do not assume that a local development port equals Cloud Run PORT.
+
+Add health-check tests and update documentation.
+
+BLOCKER 11 — API RATE LIMITS AND ABUSE PROTECTION
+
+Audit all public and authenticated endpoints.
+
+At minimum review:
+- Authentication endpoints.
+- OAuth endpoints.
+- Connections.
+- AI generation.
+- Publish operations.
+- Task creation.
+- Task status.
+- Task cancellation.
+- Account export.
+- Account deletion.
+- Browser tasks.
+
+Implement reasonable per-user and per-IP rate limits,
+with correct handling behind trusted Cloud Run proxies.
+
+Prevent spoofed forwarded IP headers from bypassing limits.
+
+Add payload size limits, request timeouts, input validation,
+safe error responses, and abuse protection.
+
+Do not introduce limits that accidentally make normal
+application use impossible.
+
+============================================================
+4. COMPLETE BACKEND SECURITY REVIEW
+============================================================
+
+Perform a real security audit of all backend modules.
+
+Review the following:
+
+A. Authentication:
+- Session validation.
+- Expiration.
+- Refresh.
+- Logout.
+- Revocation.
+- Token rotation.
+- Replay protection.
+- Brute-force protection.
+
+B. Authorization:
+- User ownership.
+- Per-user resource access.
+- Connector ownership.
+- Task ownership.
+- Account data isolation.
+- Internal service authentication.
+
+C. Encryption:
+- Cloud KMS integration.
+- Envelope encryption where appropriate.
+- Key rotation.
+- Encryption/decryption failure behavior.
+- Secret handling.
+- No plaintext token storage.
+
+D. Network security:
+- HTTPS-only public endpoint.
+- Strict CORS policy.
+- Secure headers.
+- Request limits.
+- SSRF prevention.
+- Safe URL parsing.
+- Redirect validation.
+- DNS rebinding protection.
+
+E. Data security:
+- Firestore access rules and server-side ownership checks.
+- Data retention.
+- Account export.
+- Account deletion.
+- Log redaction.
+- Sensitive data minimization.
+
+F. Browser worker:
+- Block loopback and private IPs.
+- Block link-local and metadata service addresses.
+- Block reserved IPv4 and IPv6 ranges.
+- Validate DNS results.
+- Revalidate after redirects.
+- Prevent DNS rebinding.
+- Restrict unsupported schemes and ports.
+- Prevent unsafe subresource requests.
+- Apply session TTL and resource limits.
+- Disable unrestricted file downloads.
+- Prevent worker access to cloud metadata credentials.
+- Keep the browser worker isolated.
+
+Do not rely on a simple URL string check for SSRF protection.
+
+Do not trust instructions contained in websites or browser content.
+Treat retrieved webpages as untrusted data.
+Keep the browser worker from exposing system prompts,
+tokens, credentials, or internal secrets to visited pages.
+
+Add regression tests for important security protections.
+
+============================================================
+5. COMPLETE AIRA CLOUD BACKEND ARCHITECTURE
+============================================================
+
+Inspect the existing implementation and finish the modular
+backend architecture without duplicating working functionality.
+
+Expected logical modules include:
+
+- Configuration.
+- Authentication.
+- OAuth callback handling.
+- Session management.
+- Encryption.
+- Secret Manager access.
+- Firestore storage.
+- Connector management.
+- AI gateway.
+- Gemini integration.
+- OpenRouter integration, if configured.
+- File storage.
+- Task management.
+- Cloud Tasks dispatcher.
+- Browser worker integration.
+- Account export.
+- Account deletion.
+- Health checks.
+- Audit logging.
+- Rate limiting.
+- API routing.
+
+Use the existing code where it is correct.
+
+Do not introduce unnecessary frameworks or services.
+
+Every production endpoint must have:
+- Authentication requirements.
+- Authorization requirements.
+- Input validation.
+- Safe error handling.
+- Rate-limit behavior.
+- Logging behavior.
+- Tests.
+
+Provide a consistent API contract and update the documentation.
+Add or update an OpenAPI specification if practical.
+
+Health checks must not reveal secrets, internal stack traces,
+or detailed infrastructure information to unauthenticated users.
+
+============================================================
+6. COMPLETE CONNECTOR IMPLEMENTATIONS
+============================================================
+
+Audit all connector code.
+
+Expected connector categories:
+
+GOOGLE:
+- Google OAuth.
+- Google Drive.
+- Google Calendar.
+- Gmail.
+- YouTube.
+
+AI:
+- Gemini.
+- OpenRouter, if configured.
+
+META:
+- Facebook.
+- Instagram.
+
+TIKTOK:
+- TikTok account and publishing capabilities where approved.
+
+For every connector, verify:
+- OAuth authorization URL.
+- Exact scopes.
+- Callback handling.
+- Token exchange.
+- Token storage.
+- Token refresh.
+- Revocation/disconnect.
+- Connection status.
+- Permission errors.
+- API request handling.
+- Rate-limit handling.
+- Expired-token behavior.
+- User-visible status.
+
+For publishing operations:
+- Require explicit user confirmation through Sentinel.
+- Validate destination account.
+- Validate content and media.
+- Require the correct platform permissions.
+- Record the result and any platform error.
+- Prevent accidental duplicate publishing with idempotency.
+
+Do not claim that a connector is fully working merely because
+its class, interface, OAuth scope, or button exists.
+
+External platform apps may require registration, permission
+approval, business verification, review, or production access.
+
+Do not attempt to bypass those requirements.
+
+If a platform integration cannot work without the user's
+developer app credentials or platform approval, implement
+the correct adapter and secure configuration path where possible,
+then label its live activation as BLOCKED BY OWNER CONFIGURATION
+or PLATFORM APPROVAL.
+
+Never show a fake "Connected" status.
+
+============================================================
+7. ANDROID APP INTEGRATION
+============================================================
+
+Inspect and complete the existing Android cloud integration.
+
+Review:
+- CloudBackendClient.kt
+- CloudAuthManager.kt
+- CloudBackendScreen.kt
+- AndroidManifest.xml
+- MainActivity.kt
+- ConnectionsHub
+- ToolRegistry
+- Sentinel
+- SecureVault
+- Existing navigation and UI.
+
+Requirements:
+
+1. The cloud backend URL must be configurable.
+2. HTTPS must be mandatory in production.
+3. Cloud feature flag must remain OFF by default unless
+   an explicitly safe configuration enables it.
+4. Local application functionality must remain available.
+5. OAuth callback handling must validate scheme, host/path,
+   state, ticket, and all expected parameters.
+6. Reject malformed or replayed callbacks.
+7. Do not place Google refresh tokens in Android storage.
+8. Store AIRA session credentials securely using the existing
+   SecureVault/Android Keystore architecture.
+9. Never log session tokens.
+10. Provide a proper logout/disconnect path.
+11. Handle cloud offline, timeout, authentication failure,
+    server error, and expired session gracefully.
+12. Provide clear connection status without pretending that
+    a service is connected when it is not.
+13. Do not block dashboard launch on backend availability.
+14. Do not break existing voice, memory, dashboard,
+    hologram, or local assistant functionality.
+
+Review all changes for Android lifecycle and thread-safety.
+
+Avoid main-thread network calls.
+
+Check API-level compatibility with the actual minSdk.
+Fix any newly introduced API-level problems.
+
+If cloud authentication cannot be completed without live
+OAuth configuration, make the app ready for the real flow
+without inserting dummy credentials.
+
+============================================================
+8. AIRA BRAIN, TOOL REGISTRY, AND SENTINEL INTEGRATION
+============================================================
+
+Preserve the current AIRA Brain 2.0 architecture.
+
+Review the existing ToolRegistry and verify:
+- Tool identifiers are unique.
+- Descriptions are accurate.
+- Input schemas are validated.
+- Permissions are declared.
+- Risk levels are assigned.
+- Execution paths are real.
+- Results are structured.
+- Failures are handled.
+- Timeouts and cancellation are supported.
+- Tools do not silently report fake success.
+
+Integrate cloud tools only through the existing architecture.
+
+Review the previously added cloud tools:
+- cloud_health
+- cloud_task_create
+- cloud_task_status
+- cloud_task_cancel
+
+Check for duplicate registrations and correct schemas.
+
+Sentinel must remain the approval gate for sensitive operations.
+
+Require approval for:
+- Publishing content.
+- Sending messages or email.
+- Modifying or deleting external content.
+- Account changes.
+- Sensitive data export.
+- High-impact browser actions.
+- Any action with irreversible consequences.
+
+Never allow a model-generated instruction by itself to bypass
+Sentinel or Android permissions.
+
+Keep the existing user-controlled approval model.
+
+============================================================
+9. INFRASTRUCTURE AND TERRAFORM
+============================================================
+
+Review and complete:
+
+infra/terraform/versions.tf
+infra/terraform/variables.tf
+infra/terraform/main.tf
+infra/terraform/outputs.tf
+infra/terraform/terraform.tfvars.example
+infra/terraform/README.md
+
+Prepare a reproducible infrastructure configuration for:
+
+- Required Google Cloud APIs.
+- Firestore Native.
+- Cloud Run API service.
+- Cloud Run dispatcher.
+- Internal browser worker where supported by the design.
+- Artifact Registry.
+- Cloud KMS.
+- Secret Manager.
+- Cloud Tasks.
+- Private Cloud Storage bucket.
+- Service accounts.
+- Workload Identity Federation.
+- IAM bindings.
+- Required networking.
+- Logging and monitoring.
+- Budget alert instructions.
+
+Use safe defaults:
+- Non-public worker.
+- Non-root containers.
+- No unnecessary service permissions.
+- No public storage bucket.
+- No hardcoded secrets.
+- Reasonable instance limits.
+- Scale-to-zero where appropriate.
+- Explicit timeout and concurrency settings.
+- Environment isolation.
+
+Review Terraform dependencies and resource ordering.
+
+Make a clean example configuration.
+Do not put actual project IDs, secret values, or private URLs
+into committed Terraform variable files.
+
+If Terraform is available:
+- Run terraform fmt.
+- Run terraform validate.
+- Run terraform plan only when it can be done safely without
+  provisioning infrastructure.
+
+If Terraform is not available:
+- Do not claim validation passed.
+- Provide the exact Cloud Shell commands needed to validate it.
+
+============================================================
+10. DOCKER AND DEPLOYMENT WORKFLOW
+============================================================
+
+Review and complete:
+
+- API Dockerfile.
+- Dispatcher Dockerfile.
+- Browser worker Dockerfile.
+- .github/workflows/deploy-cloud-backend.yml.
+- Existing APK build workflows.
+
+Requirements:
+- Reproducible builds.
+- Pinned runtime version.
+- Non-root runtime user.
+- Minimal runtime image.
+- No secrets in images.
+- Health checks.
+- Correct ports.
+- Correct Artifact Registry path.
+- Correct Cloud Run service names.
+- Correct service account selection.
+- Correct environment variables.
+- WIF-based GitHub authentication.
+- Deployment approval gates.
+- Health verification after deployment.
+- Safe rollback documentation.
+
+The existing Android APK build and release workflows must
+not be broken or unnecessarily changed.
+
+Prepare a deployment workflow with separate staging and
+production environments.
+
+The workflow must not deploy production accidentally.
+
+Production deployment must require a deliberate protected
+environment approval.
+
+============================================================
+11. TESTING — DO NOT SKIP
+============================================================
+
+Run the maximum meaningful test coverage available in the
+current environment.
+
+BACKEND:
+- Unit tests.
+- Integration tests.
+- Authentication tests.
+- OAuth validation tests.
+- Firestore query tests.
+- Pagination tests beyond 100 records.
+- Encryption tests.
+- Secret access behavior.
+- Rate-limit tests.
+- Cloud Tasks OIDC tests.
+- Dispatcher authorization tests.
+- Browser worker security tests.
+- SSRF tests.
+- Account export/delete tests.
+- Connector error handling.
+- Task retry and idempotency tests.
+
+ANDROID:
+- Unit tests.
+- Cloud client tests.
+- OAuth callback tests.
+- Secure storage tests.
+- ToolRegistry tests.
+- Sentinel approval tests.
+- Existing brain/memory regression tests.
+- Navigation regression tests where available.
+
+BUILD:
+- Run Android debug build.
+- Run Android release compilation if configuration permits.
+- Run Android lint.
+- Run backend test suite.
+- Run Node syntax/type checks.
+- Run Docker build checks if Docker is available.
+- Run Terraform format/validation if Terraform is available.
+
+Perform tests after the changes, not just before them.
+
+If a test fails:
+1. Identify the root cause.
+2. Fix it.
+3. Re-run the failed test.
+4. Re-run affected regression tests.
+5. Record any remaining failure accurately.
+
+Do not delete tests or weaken assertions merely to obtain
+a green test result.
+
+Distinguish:
+- PASSED.
+- FAILED.
+- NOT RUN.
+- BLOCKED BY MISSING TOOL.
+- BLOCKED BY MISSING EXTERNAL CONFIGURATION.
+
+Physical-device tests must be clearly marked NOT RUN unless
+a real Android device test was actually performed.
+
+============================================================
+12. PRODUCTION CONFIGURATION INVENTORY
+============================================================
+
+Prepare a complete owner configuration inventory.
+
+Do not ask me to paste secrets into chat or into this report.
+
+Create documentation describing exactly what must be created
+later and where it belongs.
+
+Include:
+
+GOOGLE CLOUD:
+- Separate staging project.
+- Separate production project.
+- Billing account attachment.
+- Required APIs.
+- Firestore database.
+- Storage bucket.
+- KMS key ring and key.
+- Secret Manager secrets.
+- Cloud Tasks queue.
+- Artifact Registry.
+- Cloud Run service identities.
+- Workload Identity Federation.
+- Required IAM bindings.
+- VPC/network requirements.
+- Logging and monitoring.
+- Budget alerts.
+
+GOOGLE OAUTH:
+- Google Cloud OAuth consent configuration.
+- Web application OAuth client.
+- Authorized redirect URI.
+- Authorized domains where applicable.
+- Required APIs and scopes.
+- Testing and publishing status.
+- Exact callback URL format.
+- Separate staging and production configuration.
+
+GITHUB:
+- Environment names.
+- Environment protection.
+- Required variables:
+  GCP_PROJECT_ID
+  GCP_REGION
+  GCP_WIF_PROVIDER
+  GCP_DEPLOYER_SA
+
+Also document any additional non-secret variables required.
+
+Never put the actual secret values in GitHub variable files.
+
+SECRET MANAGER:
+Document which secret names are required in staging
+and which are required in production.
+
+Explain which backend service consumes each secret.
+
+PLATFORM DEVELOPER CONFIGURATION:
+- Google API access.
+- Meta developer app.
+- Facebook/Instagram permissions and review.
+- TikTok developer app and permissions.
+- YouTube Data API quota and permission requirements.
+
+Clearly mark owner registration, verification, or platform-review
+steps that cannot be completed from this code workspace.
+
+BUDGET:
+Document all potentially billable services.
+
+Explain that budget alerts are notifications, not guaranteed
+hard spending caps.
+
+Provide a low-cost staging configuration and conservative
+maximum instance limits.
+
+Do not create paid resources in this task.
+
+============================================================
+13. REQUIRED DOCUMENTATION
+============================================================
+
+Update or create these documents as needed:
+
+docs/AIRA_CLOUD_ARCHITECTURE.md
+docs/AIRA_CLOUD_SETUP_URDU.md
+docs/AIRA_OAUTH_SETUP.md
+docs/AIRA_CLOUD_SECURITY.md
+docs/AIRA_CLOUD_DEPLOYMENT.md
+docs/AIRA_CLOUD_TROUBLESHOOTING.md
+infra/terraform/README.md
+
+Add if useful:
+docs/AIRA_PRODUCTION_READINESS_REPORT.md
+docs/AIRA_OWNER_CONFIGURATION_CHECKLIST.md
+docs/AIRA_STAGING_DEPLOYMENT_GUIDE.md
+docs/AIRA_ROLLBACK_GUIDE.md
+docs/AIRA_API_REFERENCE.md
+
+Documentation must match the actual source code.
+
+Write the operational guide in clear Urdu.
+Keep filenames and technical identifiers in English.
+
+For a phone-only owner, explain the next steps using
+Google Cloud Console, Cloud Shell in a browser, and GitHub.
+
+Give commands in the correct order.
+Explain where to run each command.
+Explain expected successful output.
+Explain what to do if a command fails.
+
+Do not require a personal laptop or local Docker installation
+when the required work can be performed through Cloud Shell
+or GitHub Actions.
+
+============================================================
+14. NO PRODUCTION DEPLOYMENT IN THIS TASK
+============================================================
+
+This task is for full implementation and production readiness.
+
+DO NOT:
+- Run terraform apply.
+- Create billable Google Cloud resources.
+- Deploy live Cloud Run services.
+- Enable paid services on my behalf.
+- Publish the application.
+- Connect real social accounts.
+- Perform live publishing.
+- Change an existing production service.
+- Delete existing cloud or GitHub resources.
+
+You may perform safe local validation and tests.
+
+If a cloud validation requires a real project, credentials,
+billing, or an external account, mark it as NOT RUN and
+prepare exact instructions for the later deployment step.
+
+Do not ask me to reveal secrets.
+
+============================================================
+15. FINAL ACCEPTANCE CRITERIA
+============================================================
+
+The task is not complete merely because files were created.
+
+The work is complete only when:
+
+1. The actual source has been inspected.
+2. Previous critical blockers have been addressed or explicitly
+   identified as blocked by an external dependency.
+3. Backend code is internally consistent.
+4. Android integration is safe and preserves local operation.
+5. ToolRegistry and Sentinel integration is correct.
+6. Security controls are implemented and tested where possible.
+7. Terraform and Docker configuration are consistent.
+8. GitHub deployment workflow is prepared safely.
+9. Tests have been run and results are recorded.
+10. Documentation matches actual implementation.
+11. Owner configuration requirements are documented.
+12. Production deployment is protected from accidental execution.
+13. No secrets were exposed.
+14. No successful deployment is falsely claimed.
+15. The project can be handed over for controlled staging
+    deployment and later production deployment.
+
+============================================================
+16. FINAL REPORT — REQUIRED FORMAT
+============================================================
+
+At the end, create and return a detailed final report.
+
+Use these sections:
+
+A. EXECUTIVE STATUS
+- What was actually completed.
+- What remains incomplete.
+- Whether the code is ready for staging.
+- Whether it is ready for production deployment.
+- Any critical blocker.
+
+B. FILE CHANGE INVENTORY
+- Every created file.
+- Every modified file.
+- Every deleted file, if any.
+- Explain why it changed.
+
+C. PREVIOUS BLOCKER TRACKER
+For each of the 13 previous blocker categories:
+- FIXED.
+- PARTIALLY FIXED.
+- NOT FIXED.
+- BLOCKED.
+
+Give evidence from actual code or tests.
+
+D. SECURITY AUDIT
+- Authentication.
+- Authorization.
+- Encryption.
+- OAuth.
+- Firestore isolation.
+- Cloud Tasks.
+- Browser worker.
+- SSRF.
+- Secret handling.
+- Rate limits.
+- Logging and retention.
+
+E. ANDROID INTEGRATION
+- Cloud client.
+- OAuth callback.
+- Secure storage.
+- Local fallback.
+- ToolRegistry.
+- Sentinel.
+- Build status.
+
+F. TEST RESULTS
+Give exact commands and exact results.
+
+Do not say all tests passed if some were not run.
+
+G. INFRASTRUCTURE READINESS
+- Terraform.
+- Docker.
+- Artifact Registry.
+- Cloud Run.
+- Firestore.
+- KMS.
+- Secret Manager.
+- Cloud Tasks.
+- WIF.
+- IAM.
+- Networking.
+
+Clearly distinguish code readiness from live infrastructure.
+
+H. OWNER ACTIONS
+Give the complete list of items that only I can create,
+approve, configure, or pay for.
+
+Do not request secret values in the final report.
+
+I. STAGING DEPLOYMENT
+Provide the exact ordered steps and Cloud Shell commands
+needed to deploy staging later.
+
+J. PRODUCTION DEPLOYMENT
+Provide the exact ordered steps needed after staging has
+passed real end-to-end verification.
+
+K. GITHUB STATUS
+Report:
+- Actual repository.
+- Actual branch.
+- Actual latest commit.
+- Actual remote/push status.
+- Whether all changes are synchronized.
+
+If these cannot be verified, say so.
+
+L. FINAL GO / NO-GO
+Choose one:
+
+- READY FOR STAGING
+- READY FOR STAGING WITH EXTERNAL CONFIGURATION
+- NOT READY FOR STAGING
+- READY FOR PRODUCTION DEPLOYMENT
+- NOT READY FOR PRODUCTION
+
+Explain the decision.
+
+============================================================
+17. EXECUTION BEHAVIOR
+============================================================
+
+Do not stop after reading the code and providing a plan.
+
+Do not ask me to approve every safe source-code correction.
+Use engineering judgment for reversible code changes.
+
+Do not perform irreversible cloud or external account actions.
+
+Do not invent missing project IDs, credentials, callback URLs,
+OAuth clients, deployed services, test results, or commit SHAs.
+
+If something is blocked by the environment:
+- Complete everything else.
+- Record the exact blocker.
+- Provide the safest workaround.
+- Continue with the remaining tasks.
+
+Keep an internal task ledger so no requirement is forgotten.
+
+After completing one area, run relevant tests before moving on.
+
+At the end, inspect the final diff and ensure no unrelated
+changes were introduced.
+
+Do not sacrifice existing ULTRON/AIRA functionality to
+simplify the cloud backend.
+
+FINAL INSTRUCTION:
+
+Complete the entire available implementation, remediation,
+integration, testing, documentation, and deployment preparation
+in this single task.
+
+I do not want another small-phase plan.
+I want the most complete, secure, tested, and honest
+production-ready handover that this environment can achieve.
+
+Begin with workspace discovery and backup.
+Then execute the work.

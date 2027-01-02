@@ -179,11 +179,11 @@ jobs:
         run: |
           set -euo pipefail
           BASE_NAME="$(sed -n 's/.*versionName = ciVersionName ?: "\(.*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
-          BASE_NAME="${BASE_NAME:-1.0.20}"
+          BASE_NAME="${BASE_NAME:-1.0.23}"
           BASE_CODE="$(sed -n 's/.*versionCode = ciVersionCode ?: \([0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
-          BASE_CODE="${BASE_CODE:-39}"
+          BASE_CODE="${BASE_CODE:-42}"
           BASE_LABEL="$(sed -n 's/.*resValue("string", "release_label", ciReleaseLabel ?: "\(.*\)").*/\1/p' app/build.gradle.kts | head -n 1)"
-          BASE_LABEL="${BASE_LABEL:-Version 6}"
+          BASE_LABEL="${BASE_LABEL:-Version 9}"
 
           # Baseline from published v1.0.14.3 (versionCode 29).
           HIGHEST_CODE=29

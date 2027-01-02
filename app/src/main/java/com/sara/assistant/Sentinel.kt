@@ -65,13 +65,33 @@ object SentinelPolicy {
         "browser_read", "browser_links", "browser_history", "browser_screenshot",
         "read_screen", "analyze_screen", "read_notifications", "list_reminders",
         "device_status", "translate_text", "read_clipboard", "search_contacts",
-        "expense_summary", "habits_summary", "list_routines", "ask_document", "wait"
+        "expense_summary", "habits_summary", "list_routines", "ask_document", "wait",
+        "aira_system_report", "aira_capability_report", "aira_health_report", "aira_permission_report", "aira_recent_errors",
+        "device_info", "battery_status", "storage_status", "memory_status", "network_status",
+        "app_list", "app_search", "app_status",
+        "screen_inspect", "screen_find_element", "screen_verify",
+        "phone_permission_status", "accessibility_status", "notification_status",
+        "agent_task_status",
+        // PART 03 — Read-only Research, Workstation & Connector tools
+        "research_search", "research_deep", "research_status", "research_report", "research_sources",
+        "workstation_status", "workstation_screenshot",
+        "connectors_status", "google_connect_status", "google_account_info", "google_drive_search", "google_calendar_list",
+        "youtube_channel_info", "youtube_video_list", "youtube_analytics", "youtube_comment_list",
+        "facebook_pages_list", "facebook_page_info", "facebook_insights",
+        "instagram_account_info", "instagram_media_list", "instagram_insights",
+        "tiktok_account_info", "tiktok_publish_status", "social_prepare_plan",
+        // Phase 1 Cloud Backend — Read-only status tools
+        "cloud_health", "cloud_task_status"
     )
 
     private val sensitiveTools = setOf(
         "whatsapp_message", "whatsapp_send", "whatsapp_reply",
         "call_contact", "sms_draft", "termux_run",
-        "build_apk", "install_app", "run_task", "unlock_phone"
+        "build_apk", "install_app", "run_task", "unlock_phone",
+        // PART 03 — External publishing always requires explicit Sentinel approval
+        "facebook_publish", "instagram_publish", "tiktok_upload_draft", "tiktok_publish", "youtube_upload",
+        // Phase 1 Cloud Backend — Creating remote cloud tasks requires approval
+        "cloud_task_create"
     )
 
     fun classify(tool: String): ToolTier = when {
@@ -225,6 +245,13 @@ object Sentinel {
         "install_app" -> "Install App"
         "run_task" -> "Start Autonomous Task"
         "unlock_phone" -> "Unlock Request"
+        "facebook_publish" -> "Publish Facebook Page Post"
+        "instagram_publish" -> "Publish Instagram Post"
+        "tiktok_upload_draft" -> "TikTok Draft Upload"
+        "tiktok_publish" -> "TikTok Direct Publish"
+        "youtube_upload" -> "YouTube Video Upload"
+        "cloud_task_create" -> "Create Cloud Backend Task"
+        "cloud_task_cancel" -> "Cancel Cloud Backend Task"
         else -> tool.replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 

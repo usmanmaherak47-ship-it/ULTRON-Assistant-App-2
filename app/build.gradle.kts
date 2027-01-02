@@ -13,9 +13,9 @@ android {
         applicationId = "com.sara.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = ciVersionCode ?: 39
-        versionName = ciVersionName ?: "1.0.20"
-        resValue("string", "release_label", ciReleaseLabel ?: "Version 6")
+        versionCode = ciVersionCode ?: 42
+        versionName = ciVersionName ?: "1.0.23"
+        resValue("string", "release_label", ciReleaseLabel ?: "Version 9")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -1,0 +1,19 @@
+# Copy to terraform.tfvars (UNTRACKED) and fill with YOUR real Google Cloud values.
+# Use SEPARATE GCP projects for staging and production!
+# NEVER commit secret values or real credentials.
+
+project_id                = "YOUR_STAGING_GCP_PROJECT_ID"
+region                    = "asia-south1"
+environment               = "staging"
+firestore_database_id     = "(default)"
+github_repository         = "usmanmaherak47-ship-it/ULTRON-Assistant-App-2"
+artifact_registry_repo    = "aira"
+api_image                 = "asia-south1-docker.pkg.dev/YOUR_STAGING_GCP_PROJECT_ID/aira/aira-api:latest"
+dispatcher_image          = "asia-south1-docker.pkg.dev/YOUR_STAGING_GCP_PROJECT_ID/aira/aira-dispatcher:latest"
+browser_worker_image      = "asia-south1-docker.pkg.dev/YOUR_STAGING_GCP_PROJECT_ID/aira/aira-browser-worker:latest"
+google_oauth_client_id    = ""
+public_base_url           = ""
+dispatcher_public_url     = ""
+enable_optional_secrets   = false
+enable_private_worker_vpc = false
+budget_amount_usd         = 10

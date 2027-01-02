@@ -1,0 +1,18 @@
+services:
+  aira-workstation:
+    build: .
+    container_name: ultron-aira-workstation
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      NODE_ENV: "development"
+      ALLOW_BEARER_FALLBACK: "true"
+      PORT: "8787"
+      MAX_SESSIONS: "2"
+      WORKSTATION_API_TOKEN: "${WORKSTATION_API_TOKEN:?Set a strong >=16 char token in .env}"
+    mem_limit: 1536m
+    cpus: "1.5"
+    read_only: false
+    tmpfs:
+      - /tmp

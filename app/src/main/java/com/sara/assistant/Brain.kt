@@ -19,6 +19,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import com.sara.assistant.brain2.*
 import java.util.concurrent.TimeUnit
 
 object Brain : GeminiLive.Callback {
@@ -103,7 +104,11 @@ object Brain : GeminiLive.Callback {
 
     private fun touch() { lastAct = System.currentTimeMillis() }
 
-    private fun tickNudge() { /* ULTRON never sends unsolicited personal nudges. */ }
+    /** Returns at most one proactive question when allowed (never interrupts live voice calls). */
+    fun maybeProactiveQuestion(): ProactiveSignal? =
+        if (active) null else ProactiveIntelligence.evaluateCandidate(voiceSessionActive = false)
+
+    private fun tickNudge() { /* ULTRON respects EngagementPolicy quiet hours/opt-out and never sends unsolicited personal nudges. */ }
 
     /** Language Lock ON ho to har haal mein chuni hui zabaan */
     private fun langRule(): String =
@@ -134,8 +139,27 @@ $gap"""
     private fun prompt(): String {
         val companion = Store.b("companion", true)
         val persona = persona(companion)
-        val facts = if (Store.b("memory", true)) Store.facts().takeLast(300).joinToString("\n") { "- $it" } else ""
-        val past = if (Store.b("memory", true)) Store.sessions().takeLast(10).joinToString("\n") { "- $it" } else ""
+        val lastUserText = msgs.lastOrNull { it.r == "u" }?.t.orEmpty()
+        val relevantMem = if (Store.b("memory", true)) {
+            try { StructuredMemoryLayer.retrieve(lastUserText, 8) } catch (_: Throwable) { emptyList() }
+        } else emptyList()
+        val selfAware = if (::app.isInitialized) {
+            try { AiraSelfAwareness.compactSummary(app) } catch (_: Throwable) { "" }
+        } else ""
+        val compactBrainCtx = ContextEngine.buildCompactContext(
+            userName = Store.s("user", "Usman"),
+            preferredLanguage = Store.s("lang", "Urdu"),
+            replyStyle = Store.s("style", "Short"),
+            query = lastUserText,
+            retrievedMemories = relevantMem,
+            activeMissionText = try { Mind.activeMission()?.let { Mind.missionStatus() }.orEmpty() } catch (_: Throwable) { "" },
+            aiRulesText = "",
+            orchestratorState = AiraBrain2.snapshot().state,
+            selfAwarenessText = selfAware,
+            maxChars = 2500
+        )
+        val facts = if (Store.b("memory", true) && relevantMem.isEmpty()) Store.facts().takeLast(20).joinToString("\n") { "- $it" } else ""
+        val past = if (Store.b("memory", true)) Store.sessions().takeLast(6).joinToString("\n") { "- $it" } else ""
         val rel = "mehrbaan aur samajhdar AI assistant"
         val confirm = "Har manual outgoing message se pehle user ki clear approval lo. WhatsApp Auto mode sirf tab chale jab user Settings mein khud enable karke uski confirmation de; private, group, financial ya sensitive messages skip karo."
         val wa = if (Store.b("wahelper", false))
@@ -187,9 +211,9 @@ $wa
 $confirm
 LAMBI YAADDASHT: user koi bhi pakki baat bataye (naam, pasand, rishte, kaam, plan, tareekhein, aadatein, apps, accounts ke naam, faisle) to poochhe baghair FAURAN remember(fact) se save karo; fact poora aur saaf ho (kis ke baare mein, kya). Jhoot ya badli hui baat ho to purani forget(text) se hata kar nayi remember karo. Purani baat poochhe to pehle neeche ki yaadein dekho, phir recall(query) se dhoondo.
 $resume
-Pehle se yaad baatein:
-$facts
-Pichli baat-cheet ke khulase:
+== AIRA BRAIN 2.0 CONTEXT ==
+$compactBrainCtx
+${if (facts.isNotBlank()) "Additional saved facts:\n$facts\n" else ""}Pichli baat-cheet ke khulase:
 $past
 ${Mind.context()}
 ${BlockAiVoice.rulesPrompt()}"""
@@ -295,58 +319,55 @@ ${BlockAiVoice.rulesPrompt()}"""
             return sendOpenRouterText(ctx, clean)
         }
         if (gl == null) { val e = start(ctx, false); if (e != null) return e }
-        val m = Msg("u", clean); msgs.add(m); persist(m); curU = null; curS = null
+        val m = Msg("u", clean); msgs.add(m); persist(m); ContextEngine.recordTurn("user", clean); curU = null; curS = null
         nudges = 0; touch()
         if (ready) gl?.sendText(clean) else pending = clean
         ui?.changed()
         return null
     }
 
-    /** Autonomous Agent mode for typed chat: plans, calls real Sentinel-gated tools, and replies via Gemini/OpenRouter. */
+    /** Autonomous Agent mode for typed chat powered by AIRA Brain 2.0 Orchestrator. */
     private fun sendAgentText(ctx: Context, text: String): String? {
+        if (!Llm.hasAnyKey()) return "Pehle Settings mein kam az kam ek AI API key save karo."
+        val curState = AiraBrain2.snapshot().state
+        if (curState == AgentState.UNDERSTANDING || curState == AgentState.THINKING || curState == AgentState.PLANNING || curState == AgentState.EXECUTING || curState == AgentState.VERIFYING) {
+            return "AIRA pehle se ek kaam kar rahi hai (${curState.label}). Pehle complete ya stop hone do."
+        }
         app = ctx.applicationContext
         if (chat < 0 && Store.b("memory", true)) chat = Store.newChat()
         val userMsg = Msg("u", text)
         msgs.add(userMsg)
         persist(userMsg)
-        val waiting = Msg("s", "Agent soch aur kaam kar raha hai...")
+        val waiting = Msg("s", "AIRA samajh rahi hai…")
         msgs.add(waiting)
         ui?.changed()
-        val prevListener = AgentCore.listener
-        val err = AgentCore.start(app, text) { run ->
+        val prevListener = AiraBrain2.uiListener
+        AiraBrain2.uiListener = { snap ->
             main.post {
-                AgentCore.listener = prevListener
-                val answer = run.finalAnswer.ifBlank { "Kaam mukammal (${run.status})." }
-                val usedTools = synchronized(run.trace) {
-                    run.trace.filter { it.kind == "tool" }.map { it.title }.distinct()
+                if (waiting in msgs && !snap.state.terminal && snap.state != AgentState.IDLE) {
+                    waiting.t = "${snap.state.label}: ${snap.statusMessage.take(100)}"
+                    ui?.changed()
+                    ui?.status(snap.state.label.take(36))
                 }
-                val suffix = if (usedTools.isNotEmpty()) "\n\nTools: ${usedTools.joinToString(", ")}" else ""
+                prevListener?.invoke(snap)
+            }
+        }
+        AiraBrain2.runAsync(app, text) { res ->
+            main.post {
+                AiraBrain2.uiListener = prevListener
+                val meta = res.summary.toUserText()
+                val full = if (meta.isNotBlank() && res.summary.actionsTaken.isNotEmpty()) {
+                    res.answer + "\n\n" + meta
+                } else {
+                    res.answer
+                }
                 if (waiting in msgs) {
-                    waiting.t = answer + suffix
+                    waiting.t = full
                     persist(waiting)
                     ui?.changed()
                 }
-                ui?.status("Ready (${Llm.lastProvider.ifBlank { "Agent" }})")
-            }
-        }
-        if (err.startsWith("Ek agent") || err.startsWith("Pehle")) {
-            msgs.remove(waiting)
-            ui?.changed()
-            return err
-        }
-        AgentCore.listener = {
-            main.post {
-                val last = AgentCore.current?.let { synchronized(it.trace) { it.trace.lastOrNull() } }
-                if (last != null && waiting in msgs && AgentCore.running) {
-                    waiting.t = when (last.kind) {
-                        "tool" -> "Tool chal raha hai: ${last.title}..."
-                        "verify" -> "${last.title}..."
-                        else -> "Agent kaam kar raha hai..."
-                    }
-                    ui?.changed()
-                    ui?.status(last.title.take(36))
-                }
-                prevListener?.invoke()
+                val tag = if (res.state == AgentState.COMPLETED) Llm.lastProvider.ifBlank { "AIRA 2.0" } else res.state.label
+                ui?.status("Ready ($tag)")
             }
         }
         return null
@@ -385,15 +406,22 @@ ${BlockAiVoice.rulesPrompt()}"""
     }
 
     private fun requestOpenRouterChat(key: String, model: String, history: List<Msg>): String {
-        val facts = if (Store.b("memory", true)) Store.facts().takeLast(60).joinToString("\n") { "- $it" } else ""
+        val lastQuery = history.lastOrNull { it.r == "u" }?.t.orEmpty()
+        val retrieved = if (Store.b("memory", true)) {
+            try { StructuredMemoryLayer.retrieve(lastQuery, 8) } catch (_: Throwable) { emptyList() }
+        } else emptyList()
+        val facts = if (Store.b("memory", true)) {
+            if (retrieved.isNotEmpty()) retrieved.joinToString("\n") { "- [${it.category.label}] ${it.text}" }
+            else Store.facts().takeLast(20).joinToString("\n") { "- $it" }
+        } else ""
         val companion = Store.b("companion", true)
         val tone = if (companion) "Dostana, pyaar bhara aur chanchal lehja; kabhi dabao ya control nahi." else "Professional, neutral aur task-focused; romantic roleplay, teasing ya nok-jhok nahi."
-        val system = """Tum ${if (companion) "AIRA" else Store.s("name", "ULTRON")} ho, ek helpful AI text assistant. User ka naam ${Store.s("user", "user")} hai.
+        val system = """Tum AIRA ho (ULTRON ke andar), ek helpful AI text assistant. User ka naam ${Store.s("user", "user")} hai. Apne aap ko kabhi SARA mat kehna.
 Language: ${Store.s("lang", "Urdu")}. Personality: $tone Reply style: ${Store.s("style", "Short")}.
 ${langRule()}
 Mobile ke liye natural, saaf aur madadgar jawab do; munasib ho to apni raay ya mashwara bhi do. Apne aap ko AI hi batao.
-Is text mode mein Android control tools nahi hain. Kisi app ko open, tap, scroll, type ya message send karne ka dawa mat karo; aise kaam ke liye user ko ULTRON ke Gemini Live mode par switch karne ko kaho.
-Saved user facts:
+Is text mode mein Android control tools nahi hain. Kisi app ko open, tap, scroll, type ya message send karne ka dawa mat karo; aise kaam ke liye user ko ULTRON ke Agent ya Gemini Live mode par switch karne ko kaho.
+Relevant memory:
 $facts"""
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", system))
@@ -534,7 +562,8 @@ $facts"""
     } }
 
     override fun onTurnEnd() { main.post {
-        curU?.let { persist(it) }; curS?.let { persist(it) }
+        curU?.let { persist(it); ContextEngine.recordTurn("user", it.t) }
+        curS?.let { persist(it); ContextEngine.recordTurn("assistant", it.t) }
         curU = null; curS = null; touch(); ui?.changed()
     } }
 

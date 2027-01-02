@@ -1,0 +1,145 @@
+name: Deploy AIRA Cloud Backend (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment (staging or production)
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      confirm_deploy:
+        description: Type DEPLOY to confirm deploying backend services
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  backend-tests:
+    name: Run AIRA Backend & Worker Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify Node >= 22.18.0 (native TypeScript execution)
+        run: node -e "const [maj,min]=process.versions.node.split('.').map(Number); if (maj < 22 || (maj === 22 && min < 18)) throw new Error('Node >=22.18.0 required, got '+process.versions.node);"
+      - name: Run cloud-backend checks and unit tests
+        working-directory: cloud-backend
+        run: npm run check && npm test
+      - name: Run browser-worker security checks
+        run: node --check workstation-backend/server.js && node --test workstation-backend/worker.test.js
+
+  deploy:
+    name: Deploy to Google Cloud Run (WIF)
+    needs: backend-tests
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Confirm explicit owner approval
+        run: |
+          if [ "${{ inputs.confirm_deploy }}" != "DEPLOY" ]; then
+            echo "::error::Confirmation must be exactly 'DEPLOY'."
+            exit 1
+          fi
+
+      - name: Check required GitHub environment variables
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          GCP_DEPLOYER_SA: ${{ vars.GCP_DEPLOYER_SA }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+        run: |
+          for v in GCP_PROJECT_ID GCP_WIF_PROVIDER GCP_DEPLOYER_SA GCP_REGION; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Missing required GitHub variable: $v (configure in Settings > Environments > ${{ inputs.environment }})"
+              exit 1
+            fi
+          done
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation — NO JSON key)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+
+      - name: Set up gcloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push images to Artifact Registry (canonical repo 'aira')
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          ENV_NAME: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          REG="${REGION}-docker.pkg.dev/${PROJECT_ID}/aira"
+          TAG="${GITHUB_SHA::12}"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -f cloud-backend/Dockerfile.api -t "${REG}/aira-api:${TAG}" cloud-backend
+          docker build -f cloud-backend/Dockerfile.dispatcher -t "${REG}/aira-dispatcher:${TAG}" cloud-backend
+          docker build -t "${REG}/aira-browser-worker:${TAG}" workstation-backend
+          docker push "${REG}/aira-api:${TAG}"
+          docker push "${REG}/aira-dispatcher:${TAG}"
+          docker push "${REG}/aira-browser-worker:${TAG}"
+          echo "TAG=${TAG}" >> "${GITHUB_ENV}"
+          echo "REG=${REG}" >> "${GITHUB_ENV}"
+
+      - name: Deploy Cloud Run services & wire canonical service URLs
+        env:
+          ENV_NAME: ${{ inputs.environment }}
+          REGION: ${{ vars.GCP_REGION }}
+          OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          WORKER_SVC="aira-${ENV_NAME}-browser-worker"
+          DISP_SVC="aira-${ENV_NAME}-dispatcher"
+          API_SVC="aira-${ENV_NAME}-api"
+
+          gcloud run deploy "${WORKER_SVC}" \
+            --image "${REG}/aira-browser-worker:${TAG}" \
+            --region "${REGION}" --quiet
+          WORKER_URL="$(gcloud run services describe "${WORKER_SVC}" --region "${REGION}" --format='value(status.url)')"
+
+          gcloud run deploy "${DISP_SVC}" \
+            --image "${REG}/aira-dispatcher:${TAG}" \
+            --region "${REGION}" \
+            --update-env-vars "BROWSER_WORKER_URL=${WORKER_URL}" --quiet
+          DISP_URL="$(gcloud run services describe "${DISP_SVC}" --region "${REGION}" --format='value(status.url)')"
+          gcloud run services update "${DISP_SVC}" \
+            --region "${REGION}" \
+            --update-env-vars "DISPATCHER_URL=${DISP_URL}" --quiet
+
+          gcloud run deploy "${API_SVC}" \
+            --image "${REG}/aira-api:${TAG}" \
+            --region "${REGION}" \
+            --update-env-vars "DISPATCHER_URL=${DISP_URL}" --quiet
+          API_URL="$(gcloud run services describe "${API_SVC}" --region "${REGION}" --format='value(status.url)')"
+
+          ENV_UPDATES="PUBLIC_BASE_URL=${API_URL}"
+          if [ -n "${OAUTH_CLIENT_ID}" ]; then
+            ENV_UPDATES="${ENV_UPDATES},GOOGLE_OAUTH_CLIENT_ID=${OAUTH_CLIENT_ID}"
+          fi
+          gcloud run services update "${API_SVC}" \
+            --region "${REGION}" \
+            --update-env-vars "${ENV_UPDATES}" --quiet
+
+          echo "API_URL=${API_URL}" >> "${GITHUB_ENV}"
+
+      - name: Health & readiness check verification
+        run: |
+          set -euo pipefail
+          echo "Deployed aira-api URL: ${API_URL}"
+          echo "Exact Google OAuth callback URI: ${API_URL}/v1/oauth/google/callback"
+          curl -fsS "${API_URL}/health"

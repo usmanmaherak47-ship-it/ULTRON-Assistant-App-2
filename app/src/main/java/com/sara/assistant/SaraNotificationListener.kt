@@ -8,6 +8,7 @@ import android.service.notification.StatusBarNotification
 class SaraNotificationListener : NotificationListenerService() {
     companion object {
         @Volatile private var inst: SaraNotificationListener? = null
+        val connected: Boolean get() = inst != null
 
         /** Abhi ki WhatsApp/SMS notifications (sirf jab user ne poochha ho; kuch save nahi hota). */
         fun snapshot(): String {
@@ -42,7 +43,6 @@ class SaraNotificationListener : NotificationListenerService() {
         if (Privacy.locked()) return
         val pkg = sbn.packageName
         val isWa = pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
-        val read = Store.b("msgread", false)
         val waMode = isWa && Store.s("waauto", "Off") != "Off"
         val helper = Store.b("wahelper", false)
         if (!waMode && !helper) return
