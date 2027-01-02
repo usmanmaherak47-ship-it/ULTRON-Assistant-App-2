@@ -2116,20 +2116,23 @@ class MainActivity : Activity(), Brain.UI {
         "SENTINEL POLICY GATE" to listOf(
             Row("shield", "Sentinel Mode", Sentinel.statusSummary(), badge = Sentinel.mode().shortLabel, act = {
                 val modes = arrayOf(
+                    "Disabled (Full Auto) — Bina approval har kaam kare",
                     "Read-Only — Safe inspect only (blocks Write/Sensitive)",
-                    "Always Ask — Recommended (asks on Sensitive)",
+                    "Risky Only — Recommended (asks only on Sensitive)",
                     "Strict — Ask on both Write & Sensitive"
                 )
                 val curIdx = when (Sentinel.mode()) {
-                    SentinelMode.READ_ONLY -> 0
-                    SentinelMode.BALANCED -> 1
-                    SentinelMode.STRICT -> 2
+                    SentinelMode.DISABLED -> 0
+                    SentinelMode.READ_ONLY -> 1
+                    SentinelMode.BALANCED -> 2
+                    SentinelMode.STRICT -> 3
                 }
                 AlertDialog.Builder(this).setTitle("Sentinel Mode")
                     .setSingleChoiceItems(modes, curIdx) { d, which ->
                         val picked = when (which) {
-                            0 -> SentinelMode.READ_ONLY
-                            2 -> SentinelMode.STRICT
+                            0 -> SentinelMode.DISABLED
+                            1 -> SentinelMode.READ_ONLY
+                            3 -> SentinelMode.STRICT
                             else -> SentinelMode.BALANCED
                         }
                         Sentinel.setMode(picked)
@@ -2138,6 +2141,12 @@ class MainActivity : Activity(), Brain.UI {
                         render(false)
                     }.setNegativeButton("Cancel", null).show()
             }),
+            Row("bolt", "Disable Sentinel (Full Auto)", "ON karne par AIRA bina pooche har kaam karegi",
+                sw = Sentinel.mode() == SentinelMode.DISABLED, onSw = { off ->
+                    Sentinel.setMode(if (off) SentinelMode.DISABLED else SentinelMode.BALANCED)
+                    toast(if (off) "Sentinel Disabled: Full Auto ON" else "Sentinel: Risky Only")
+                    render(false)
+                }),
             Row("check", "Ask on Write Actions", "Also prompt before notes, alarms & clicks",
                 sw = Sentinel.askOnWrite(), onSw = { Sentinel.setAskOnWrite(it) }),
             Row("bell", "Pending Approvals", if (Sentinel.pending != null) "1 waiting • tap to review" else "All clear",
@@ -2384,7 +2393,8 @@ class MainActivity : Activity(), Brain.UI {
         ),
         "PHONE CONTROL" to listOf(
             Row("access", "Phone Control", "Apps, reading, typing, gestures", sw = Store.b("phone", true), onSw = { Store.put("phone", it) }),
-            Row("check", "Final Post / Upload approval", "Post ya Upload se pehle hamesha confirm", badge = "Always ON"),
+            Row("check", "Final Post / Upload approval", "Sentinel OFF ho to bina pooche auto complete hota hai",
+                badge = if (Sentinel.mode() == SentinelMode.DISABLED) "Auto" else "ON", act = { go("set_priv") }),
             Row("monitor", "Screen Vision", "Screenshot se screen samajhna", sw = Store.b("vision", true), onSw = { Store.put("vision", it) }),
             Row("lock", "Screen Lock Automation", "Voice se lock", sw = Store.b("lockauto", true), onSw = { Store.put("lockauto", it) }),
             Row("bell", "Message Reading", "Sirf poochne par padhti hai, kuch save nahi", badge = onOff(Store.b("msgread", false) && listenerOn()), act = {
@@ -3168,9 +3178,8 @@ class MainActivity : Activity(), Brain.UI {
         rows.add(Row("clock", "Proactive Questions", "Quiet hours 23:00–07:00 • Max 3/day", sw = Store.b("proactive_enabled", true), onSw = { Store.put("proactive_enabled", it); render(false) }))
         rows.add(Row("bell", "Proactive Notifications", "Allow background reminders (respects limits)", sw = Store.b("proactive_notifs", false), onSw = { Store.put("proactive_notifs", it); render(false) }))
         rows.add(Row("key", "AI Engine & Fallback", Llm.activeEngineSummary(), act = { go("set_ai") }))
-        val connList = try { ConnectorManager.allStatuses() } catch (_: Throwable) { emptyList() }
-        val connOk = connList.count { it.status == ConnectionStatus.CONNECTED }
-        rows.add(Row("globe", "Connectors", "$connOk connected • Google, YouTube, Facebook, Instagram, TikTok", act = { go("connections") }))
+        val connOk = try { ConnectionsHub.connectedCount() } catch (_: Throwable) { 0 }
+        rows.add(Row("globe", "Connectors", "$connOk/5 connected • Google, YouTube, Facebook, Instagram, TikTok", act = { go("connections") }))
         rows.add(Row("memory", "Self-Awareness & Registry", "$capsUsable/${caps.size} caps • ${ToolRegistry.all().size} tools • $memCount mem", act = {
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("AIRA System Report")

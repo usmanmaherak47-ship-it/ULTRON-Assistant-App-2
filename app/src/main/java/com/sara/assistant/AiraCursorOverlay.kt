@@ -105,7 +105,7 @@ class AiraCursorOverlay(private val ctx: Context) {
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFF2438.toInt()
             style = Paint.Style.STROKE
-            strokeWidth = 2.2f * d
+            strokeWidth = 1.6f * d
             strokeJoin = Paint.Join.ROUND
         }
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -115,7 +115,7 @@ class AiraCursorOverlay(private val ctx: Context) {
         private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFF2438.toInt()
             style = Paint.Style.STROKE
-            strokeWidth = 3f * d
+            strokeWidth = 2.1f * d
         }
         private val typingDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF4ADE80.toInt()
@@ -128,7 +128,7 @@ class AiraCursorOverlay(private val ctx: Context) {
             val sx = cx
             val sy = cy
             moveAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 150L
+                duration = 140L
                 interpolator = DecelerateInterpolator()
                 addUpdateListener { a ->
                     val f = a.animatedValue as Float
@@ -146,7 +146,7 @@ class AiraCursorOverlay(private val ctx: Context) {
             cx = x1; cy = y1
             moveAnim?.cancel()
             moveAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 250L
+                duration = 220L
                 interpolator = DecelerateInterpolator()
                 addUpdateListener { a ->
                     val f = a.animatedValue as Float
@@ -162,11 +162,11 @@ class AiraCursorOverlay(private val ctx: Context) {
         private fun startRipple() {
             ripAnim?.cancel()
             ripAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 420L
+                duration = 380L
                 interpolator = DecelerateInterpolator()
                 addUpdateListener { a ->
                     val f = a.animatedValue as Float
-                    rippleR = (6f + 34f * f) * d
+                    rippleR = (4f + 22f * f) * d
                     rippleAlpha = (1f - f)
                     invalidate()
                 }
@@ -183,11 +183,11 @@ class AiraCursorOverlay(private val ctx: Context) {
                 canvas.drawCircle(cx, cy, rippleR, ripplePaint)
                 glowPaint.color = if (isTyping) 0x334ADE80 else 0x33FF2438
                 glowPaint.alpha = (rippleAlpha * 110).toInt().coerceIn(0, 255)
-                canvas.drawCircle(cx, cy, rippleR * 0.55f, glowPaint)
+                canvas.drawCircle(cx, cy, rippleR * 0.52f, glowPaint)
             }
 
-            // Crisp classic mouse arrow pointer anchored right at tip (cx, cy)
-            val s = d * 1.15f
+            // Sleek compact mouse arrow pointer anchored right at tip (cx, cy)
+            val s = d * 0.72f
             arrowPath.reset()
             arrowPath.moveTo(cx, cy)
             arrowPath.lineTo(cx, cy + 21f * s)
@@ -202,7 +202,7 @@ class AiraCursorOverlay(private val ctx: Context) {
             canvas.drawPath(arrowPath, strokePaint)
 
             if (isTyping) {
-                canvas.drawCircle(cx + 17f * s, cy + 4f * s, 3.8f * d, typingDotPaint)
+                canvas.drawCircle(cx + 16f * s, cy + 4f * s, 2.6f * d, typingDotPaint)
             }
         }
     }

@@ -39,12 +39,14 @@ enum class ToolTier(val label: String) {
 }
 
 enum class SentinelMode(val id: String, val label: String, val shortLabel: String) {
+    DISABLED("disabled", "Disabled (Full Auto — No Approvals)", "Off (Auto)"),
     READ_ONLY("read_only", "Read-Only (Safe inspect only)", "Read-Only"),
     BALANCED("balanced", "Risky Only (Auto for normal tasks)", "Risky Only"),
     STRICT("strict", "Strict (Ask on Write & Sensitive)", "Strict");
 
     companion object {
         fun fromId(raw: String?): SentinelMode = when (raw?.trim()?.lowercase()) {
+            "disabled", "off", "auto", "full_auto" -> DISABLED
             "read_only" -> READ_ONLY
             "strict" -> STRICT
             else -> BALANCED
@@ -122,6 +124,7 @@ object SentinelPolicy {
         sessionAllowedWrites: Set<String> = emptySet(),
         summary: String = tool
     ): SentinelDecision {
+        if (mode == SentinelMode.DISABLED) return SentinelDecision.Allow
         val tier = classify(tool)
         if (tier == ToolTier.READ) return SentinelDecision.Allow
         if (mode == SentinelMode.READ_ONLY) {
@@ -184,6 +187,14 @@ object Sentinel {
     fun setMode(m: SentinelMode) {
         Store.put(PREF_MODE, m.id)
         if (m == SentinelMode.READ_ONLY) sessionAllowedWrites.clear()
+        if (m == SentinelMode.DISABLED) {
+            Store.put(PREF_ASK_WRITE, false)
+            mainHandler.post {
+                try { activeDialog?.dismiss() } catch (_: Throwable) { }
+                activeDialog = null
+            }
+            pending?.resolve(approved = true, allowSession = false)
+        }
         statusListener?.invoke()
     }
 

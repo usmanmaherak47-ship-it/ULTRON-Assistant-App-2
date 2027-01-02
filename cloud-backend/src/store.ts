@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { AppConfig } from './config.ts';
 import { getGcpMetadataToken, type EncryptedBlob } from './crypto.ts';
 
@@ -332,12 +334,76 @@ export class FirestoreRestStore implements BackendStore {
   }
 }
 
+/** Persistent local JSON-file store for free card-free personal hosting (Render Free, Termux, VPS). */
+export class JsonFileStore extends InMemoryStore {
+  private filePath: string;
+
+  constructor(filePath: string) {
+    super();
+    this.filePath = path.resolve(filePath);
+    this.loadFromDisk();
+  }
+
+  private loadFromDisk(): void {
+    try {
+      if (!fs.existsSync(this.filePath)) return;
+      const raw = JSON.parse(fs.readFileSync(this.filePath, 'utf8')) as Record<string, Array<[string, unknown]>>;
+      if (!raw || typeof raw !== 'object') return;
+      for (const [colName, entries] of Object.entries(raw)) {
+        if (!Array.isArray(entries)) continue;
+        for (const [k, v] of entries) {
+          void super.putDoc(colName, String(k), v);
+        }
+      }
+    } catch {
+      // Start fresh if store file is missing or corrupt
+    }
+  }
+
+  private persistToDisk(): void {
+    try {
+      const dir = path.dirname(this.filePath);
+      fs.mkdirSync(dir, { recursive: true });
+      const snapshot = (this as unknown as { collections: Map<string, Map<string, unknown>> }).collections;
+      const out: Record<string, Array<[string, unknown]>> = {};
+      for (const [colName, map] of snapshot.entries()) {
+        out[colName] = Array.from(map.entries());
+      }
+      const tmp = `${this.filePath}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(out), 'utf8');
+      fs.renameSync(tmp, this.filePath);
+    } catch {
+      // Best-effort persistence (e.g. read-only serverless FS)
+    }
+  }
+
+  override async putDoc<T>(collection: string, docId: string, value: T): Promise<void> {
+    await super.putDoc(collection, docId, value);
+    this.persistToDisk();
+  }
+
+  override async deleteDoc(collection: string, docId: string): Promise<void> {
+    await super.deleteDoc(collection, docId);
+    this.persistToDisk();
+  }
+
+  override async deleteAllUserData(uid: string): Promise<number> {
+    const n = await super.deleteAllUserData(uid);
+    this.persistToDisk();
+    return n;
+  }
+}
+
 export function createStore(cfg: AppConfig): BackendStore {
   if (cfg.gcpProjectId) {
     return new FirestoreRestStore(cfg.gcpProjectId, cfg.firestoreDatabaseId);
   }
   if (cfg.isProduction) {
     throw new Error('GCP_PROJECT_ID must be configured in production for Firestore.');
+  }
+  const storePath = (process.env.LOCAL_STORE_PATH || '').trim();
+  if (storePath || cfg.nodeEnv === 'personal') {
+    return new JsonFileStore(storePath || path.join(process.cwd(), '.aira-data', 'store.json'));
   }
   return new InMemoryStore();
 }

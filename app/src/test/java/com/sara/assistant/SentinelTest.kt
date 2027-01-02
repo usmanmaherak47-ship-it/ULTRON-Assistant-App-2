@@ -109,4 +109,26 @@ class SentinelTest {
         assertTrue(!BargeInPolicy.shouldBargeIn(500.0, 0.5f))
         assertTrue(!BargeInPolicy.shouldBargeIn(2200.0, 0.8f))
     }
+
+    @Test
+    fun disabledSentinelModeAllowsAllToolsWithoutApproval() {
+        assertEquals(SentinelMode.DISABLED, SentinelMode.fromId("disabled"))
+        assertEquals(SentinelMode.DISABLED, SentinelMode.fromId("off"))
+        assertEquals(SentinelDecision.Allow, SentinelPolicy.evaluate("whatsapp_send", SentinelMode.DISABLED, askOnWrite = true))
+        assertEquals(SentinelDecision.Allow, SentinelPolicy.evaluate("facebook_publish", SentinelMode.DISABLED, askOnWrite = true))
+        assertEquals(SentinelDecision.Allow, SentinelPolicy.evaluate("open_app", SentinelMode.DISABLED, askOnWrite = true))
+    }
+
+    @Test
+    fun webSessionCheckerVerifiesRealPlatformSessionCookies() {
+        val checker = com.sara.assistant.connectors.WebSessionChecker
+        assertTrue(!checker.hasLoginCookies("facebook", null))
+        assertTrue(!checker.hasLoginCookies("facebook", "datr=abc; c_user=0; xs="))
+        assertTrue(checker.hasLoginCookies("facebook", "datr=abc; c_user=100012345; xs=secretval"))
+        assertTrue(checker.hasLoginCookies("instagram", "csrftoken=1; ds_user_id=99; sessionid=abc123"))
+        assertTrue(!checker.hasLoginCookies("instagram", "csrftoken=only"))
+        assertTrue(checker.hasLoginCookies("tiktok", "ttwid=1; sid_tt=tok999"))
+        assertTrue(checker.hasLoginCookies("youtube", "VISITOR_INFO1_LIVE=x; SID=abc"))
+        assertTrue(checker.loginUrl("facebook").startsWith("https://m.facebook.com/"))
+    }
 }

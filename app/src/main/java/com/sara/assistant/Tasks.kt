@@ -241,9 +241,13 @@ object Tasks {
     private fun system(): String {
         val me = Store.s("user").ifEmpty { "user" }
         val facts = if (Store.b("memory", true)) Store.facts().takeLast(40).joinToString("\n") { "- $it" } else ""
-        val ask = if (Store.b("taskconfirm", true))
-            "FINAL PUBLISH RULE: Public ya na-wapas-hone wali aakhri action (Post, Publish, Upload, Create channel, Send, Submit, Save changes) dabane se PEHLE ek baar need_user se poochho ('X kar doon?') aur resume ke baad hi dabao. Us ke baad dobara mat poochho."
-        else "Final publish/post/upload se pehle user ki approval hamesha zaroor lo."
+        val ask = when {
+            Sentinel.mode() == SentinelMode.DISABLED ->
+                "FULL AUTO MODE (Sentinel Disabled): User ne approval prompts band kiye hain. Bina pause kiye task seedha poora karo — need_user sirf tab use karo jab login, captcha, OTP, password ya payment aaye."
+            Store.b("taskconfirm", true) ->
+                "FINAL PUBLISH RULE: Public ya na-wapas-hone wali aakhri action (Post, Publish, Upload, Create channel, Send, Submit, Save changes) dabane se PEHLE ek baar need_user se poochho ('X kar doon?') aur resume ke baad hi dabao. Us ke baad dobara mat poochho."
+            else -> "Final publish/post/upload se pehle user ki approval hamesha zaroor lo."
+        }
         return """You are ULTRON's task agent. You operate an Android phone for $me through an accessibility tool. You work step by step toward the GOAL following your PLAN CHECKLIST.
 Each turn you receive: GOAL, PLAN CHECKLIST, NOTES, recent STEP history and the current SCREEN as a numbered list ("#N [kind] text @x,y"). Answer with ONE JSON object only:
 {"thought":"short reason","plan_step":1,"step_done":false,"action":"<name>","args":{...}}
