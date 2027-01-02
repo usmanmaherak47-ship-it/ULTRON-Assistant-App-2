@@ -96,6 +96,16 @@ export function buildGoogleCallbackUri(cfg: AppConfig): string {
   return `${cfg.publicBaseUrl}/v1/oauth/google/callback`;
 }
 
+export function buildMetaCallbackUri(cfg: AppConfig): string {
+  if (!isValidPublicHttpsUrl(cfg.publicBaseUrl)) return '';
+  return `${cfg.publicBaseUrl}/v1/oauth/meta/callback`;
+}
+
+export function buildTiktokCallbackUri(cfg: AppConfig): string {
+  if (!isValidPublicHttpsUrl(cfg.publicBaseUrl)) return '';
+  return `${cfg.publicBaseUrl}/v1/oauth/tiktok/callback`;
+}
+
 export function missingProductionConfig(cfg: AppConfig): string[] {
   const missing: string[] = [];
   if (!cfg.gcpProjectId) missing.push('GCP_PROJECT_ID');

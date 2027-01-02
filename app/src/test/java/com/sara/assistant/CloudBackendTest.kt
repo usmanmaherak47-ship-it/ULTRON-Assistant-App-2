@@ -60,4 +60,13 @@ class CloudBackendTest {
         assertEquals(ToolTier.READ, SentinelPolicy.classify("cloud_task_status"))
         assertEquals(ToolTier.SENSITIVE, SentinelPolicy.classify("cloud_task_create"))
     }
+
+    @Test
+    fun cloudAuthManager_parsesConnectedProviderStrictly() {
+        assertEquals("facebook", CloudAuthManager.parseConnectedProvider("com.sara.assistant:/oauth2redirect?connected=facebook&status=ok"))
+        assertEquals("youtube", CloudAuthManager.parseConnectedProvider("com.sara.assistant:/oauth2redirect?connected=youtube&status=ok"))
+        assertNull(CloudAuthManager.parseConnectedProvider("com.sara.assistant:/oauth2redirect?connected=facebook&status=error"))
+        assertNull(CloudAuthManager.parseConnectedProvider("https://evil.example.com/oauth2redirect?connected=facebook&status=ok"))
+        assertNull(CloudAuthManager.parseConnectedProvider("com.sara.assistant:/oauth2redirect?ticket=abc123"))
+    }
 }

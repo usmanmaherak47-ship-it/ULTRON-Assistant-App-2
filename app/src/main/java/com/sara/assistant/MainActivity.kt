@@ -103,7 +103,7 @@ class MainActivity : Activity(), Brain.UI {
         Tile("star", "Expense & Habits", "Daily tracker & streaks", "tracker"),
         Tile("search", "Recall", "Search past memories", "recall"),
         Tile("book", "Documents", "PDF & text Q&A", "docs"),
-        Tile("globe", "Connections Hub", "Google, YouTube, Meta, TikTok & Cloud", "connections"),
+        Tile("globe", "Connectors", "Google, YouTube, Facebook, Instagram, TikTok", "connections"),
         Tile("grid", "Widget & Bubble", "Quick mic overlay", "quickhub"))
 
     private val voices = listOf("Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe",
@@ -261,7 +261,7 @@ class MainActivity : Activity(), Brain.UI {
         "agent" -> "Agent Command Center"
         "hub_ai" -> "AI & Voice"
         "hub_workspace" -> "Workspace"
-        "connections" -> "Connections Hub"
+        "connections" -> "Connectors"
         "cloud_backend" -> "AIRA Cloud Backend"
         "set_ai" -> "AI & APIs"
         "set_char" -> "Character & Conversation"
@@ -2378,7 +2378,7 @@ class MainActivity : Activity(), Brain.UI {
         "CONNECTION" to listOf(
             Row("bolt", "Auto Reconnect", "Connection toote to khud dobara judna", sw = Store.b("reconnect", true), onSw = { Store.put("reconnect", it) }),
             Row("clock", "Lambi Baat (Session Resume)", "Lambi baat-cheet na toote", sw = Store.b("extras", true), onSw = { Store.put("extras", it) }),
-            Row("mic", "Bolte waqt mic band", "Apni awaaz se khud ko na roke (speaker par ON rakho)", sw = Store.b("halfduplex", true), onSw = { Store.put("halfduplex", it) }),
+            Row("mic", "Bolte waqt mic band", "OFF rakho taake aap beech mein bolo to AIRA foran ruk jaye (instant barge-in)", sw = Store.b("halfduplex", false), onSw = { Store.put("halfduplex", it) }),
             Row("info", "Diagnostics", "Connection test, log aur crash report", act = { go("diag") }),
             Row("info", "Activity Monitor", "Tool, browser, file aur Termux ke asli events (live)", act = { go("activity") })
         ),
@@ -3170,8 +3170,7 @@ class MainActivity : Activity(), Brain.UI {
         rows.add(Row("key", "AI Engine & Fallback", Llm.activeEngineSummary(), act = { go("set_ai") }))
         val connList = try { ConnectorManager.allStatuses() } catch (_: Throwable) { emptyList() }
         val connOk = connList.count { it.status == ConnectionStatus.CONNECTED }
-        rows.add(Row("globe", "Connections & Connectors Hub", "$connOk/${connList.size} active • Google, YouTube, Meta, TikTok, Cloud & Research", act = { go("connections") }))
-        rows.add(Row("shield", "AIRA Cloud Backend", "${CloudAuthManager.summaryLine()} • OFF by default until Cloud Run is deployed", act = { go("cloud_backend") }))
+        rows.add(Row("globe", "Connectors", "$connOk connected • Google, YouTube, Facebook, Instagram, TikTok", act = { go("connections") }))
         rows.add(Row("memory", "Self-Awareness & Registry", "$capsUsable/${caps.size} caps • ${ToolRegistry.all().size} tools • $memCount mem", act = {
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("AIRA System Report")

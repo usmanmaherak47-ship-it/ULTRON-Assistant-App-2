@@ -100,6 +100,13 @@ class CloudBackendClient(
     fun health(): CloudApiResult = request("GET", "/health", auth = false)
     fun me(): CloudApiResult = request("GET", "/v1/auth/me", auth = true)
     fun connections(): CloudApiResult = request("GET", "/v1/connections", auth = true)
+    fun authorizeConnector(provider: String, codeChallenge: String = ""): CloudApiResult {
+        val body = JSONObject().put("redirect_uri", CloudBackendConfig.OAUTH_REDIRECT_URI)
+        if (codeChallenge.isNotBlank()) body.put("code_challenge", codeChallenge)
+        return request("POST", "/v1/connections/$provider/authorize", body, auth = true)
+    }
+    fun disconnectConnector(provider: String): CloudApiResult =
+        request("POST", "/v1/connections/$provider/disconnect", JSONObject(), auth = true)
     fun exchangeMobileTicket(ticket: String, verifier: String): CloudApiResult =
         request("POST", "/v1/auth/mobile/exchange", JSONObject().put("ticket", ticket).put("code_verifier", verifier), auth = false)
     fun refresh(refreshToken: String): CloudApiResult =

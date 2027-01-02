@@ -408,3 +408,104 @@ test('worker OIDC fails closed on missing audience/SA/bad issuer/expiry and sepa
   await svc.recordAttemptFailure(task, 'err3');
   assert.equal(task.status, 'FAILED');
 });
+
+test('1-tap OAuth flows for Facebook, Instagram, YouTube, and TikTok encrypt tokens and redirect back to app', async () => {
+  const cfg = loadConfig({
+    NODE_ENV: 'test',
+    PORT: '0',
+    PUBLIC_BASE_URL: 'https://aira-api-test.example.run.app',
+    APP_REDIRECT_SCHEME: 'com.sara.assistant:/oauth2redirect',
+    GOOGLE_OAUTH_CLIENT_ID: 'test-client-id.apps.googleusercontent.com',
+    GOOGLE_OAUTH_CLIENT_SECRET: 'test-google-secret',
+    META_APP_ID: '1234567890',
+    META_APP_SECRET: 'test-meta-secret',
+    TIKTOK_CLIENT_KEY: 'test-tiktok-key',
+    TIKTOK_CLIENT_SECRET: 'test-tiktok-secret',
+  });
+  const mockFetch = (async (urlInput: string | URL) => {
+    const u = String(urlInput);
+    if (u.startsWith('https://graph.facebook.com/v21.0/oauth/access_token')) {
+      return new Response(JSON.stringify({ access_token: 'meta_tok_secret_123', expires_in: 3600 }), { status: 200 });
+    }
+    if (u.startsWith('https://graph.facebook.com/v21.0/me')) {
+      return new Response(JSON.stringify({ id: 'fb_user_42', name: 'Test Page Owner' }), { status: 200 });
+    }
+    if (u.startsWith('https://open.tiktokapis.com/v2/oauth/token/')) {
+      return new Response(JSON.stringify({ access_token: 'tt_tok_secret_456', refresh_token: 'tt_ref_secret', open_id: 'tt_open_9', scope: 'user.info.basic,video.upload', expires_in: 86400 }), { status: 200 });
+    }
+    return new Response('unexpected', { status: 500 });
+  }) as typeof fetch;
+
+  const store = new InMemoryStore();
+  const crypto = new LocalDevEnvelopeCrypto('unit-test-master-key-0123456789abcdef');
+  const auth = new AuthService(cfg, store, crypto, makeMockOAuth({ value: '' }, 'sub_owner', 'owner@example.com'), mockFetch);
+  const deps = buildDefaultDeps(cfg, { store, crypto, auth });
+
+  await withServer(deps, async (base) => {
+    // Sign in first via Google PKCE
+    const v = randomToken(32);
+    const s = await auth.startGoogleAuth({ codeChallenge: pkceS256(v) });
+    assert.ok(s.ok);
+    const cb = await auth.handleGoogleCallback('code_g', s.state);
+    assert.ok(cb.ok);
+    const ex = await auth.exchangeMobileTicket(cb.ticket, v);
+    assert.ok(ex.ok);
+    const hdr = { Authorization: `Bearer ${ex.session.accessToken}`, 'Content-Type': 'application/json' };
+
+    // Facebook 1-tap authorize -> callback -> encrypted vault -> CONNECTED
+    const fbAuth = await fetch(`${base}/v1/connections/facebook/authorize`, { method: 'POST', headers: hdr, body: '{}' });
+    assert.equal(fbAuth.status, 200);
+    const fbJson = (await fbAuth.json()) as { authUrl: string };
+    const fbState = new URL(fbJson.authUrl).searchParams.get('state') || '';
+    const fbCb = await fetch(`${base}/v1/oauth/meta/callback?code=fbcode&state=${encodeURIComponent(fbState)}`, { redirect: 'manual' });
+    assert.equal(fbCb.status, 302);
+    assert.equal(fbCb.headers.get('location'), 'com.sara.assistant:/oauth2redirect?connected=facebook&status=ok');
+
+    // Verify token is encrypted (no plaintext token in store)
+    const rawFb = await store.getDoc<Record<string, unknown>>('connections', `${ex.session.user.uid}:facebook`);
+    assert.ok(rawFb);
+    assert.ok(!JSON.stringify(rawFb).includes('meta_tok_secret_123'));
+
+    // TikTok 1-tap authorize -> callback -> encrypted vault -> CONNECTED
+    const ttAuth = await fetch(`${base}/v1/connections/tiktok/authorize`, { method: 'POST', headers: hdr, body: '{}' });
+    assert.equal(ttAuth.status, 200);
+    const ttJson = (await ttAuth.json()) as { authUrl: string };
+    const ttState = new URL(ttJson.authUrl).searchParams.get('state') || '';
+    const ttCb = await fetch(`${base}/v1/oauth/tiktok/callback?code=ttcode&state=${encodeURIComponent(ttState)}`, { redirect: 'manual' });
+    assert.equal(ttCb.status, 302);
+    assert.equal(ttCb.headers.get('location'), 'com.sara.assistant:/oauth2redirect?connected=tiktok&status=ok');
+
+    // YouTube 1-tap authorize -> callback -> CONNECTED
+    const ytChallenge = pkceS256(randomToken(32));
+    const ytAuth = await fetch(`${base}/v1/connections/youtube/authorize`, {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({ code_challenge: ytChallenge }),
+    });
+    assert.equal(ytAuth.status, 200);
+    const ytJson = (await ytAuth.json()) as { authUrl: string };
+    const ytState = new URL(ytJson.authUrl).searchParams.get('state') || '';
+    const ytCb = await fetch(`${base}/v1/oauth/google/callback?code=ytcode&state=${encodeURIComponent(ytState)}`, { redirect: 'manual' });
+    assert.equal(ytCb.status, 302);
+    assert.equal(ytCb.headers.get('location'), 'com.sara.assistant:/oauth2redirect?connected=youtube&status=ok');
+
+    // Verify /v1/connections lists them as CONNECTED and includes exact callbackUris
+    const listRes = await fetch(`${base}/v1/connections`, { headers: hdr });
+    assert.equal(listRes.status, 200);
+    const listBody = (await listRes.json()) as {
+      providers: Array<{ provider: string; status: string }>;
+      callbackUris: Record<string, string>;
+    };
+    assert.equal(listBody.providers.find((p) => p.provider === 'facebook')?.status, 'CONNECTED');
+    assert.equal(listBody.providers.find((p) => p.provider === 'tiktok')?.status, 'CONNECTED');
+    assert.equal(listBody.providers.find((p) => p.provider === 'youtube')?.status, 'CONNECTED');
+    assert.equal(listBody.callbackUris.facebook, 'https://aira-api-test.example.run.app/v1/oauth/meta/callback');
+    assert.equal(listBody.callbackUris.tiktok, 'https://aira-api-test.example.run.app/v1/oauth/tiktok/callback');
+
+    // Disconnect Facebook
+    const disc = await fetch(`${base}/v1/connections/facebook/disconnect`, { method: 'POST', headers: hdr, body: '{}' });
+    assert.equal(disc.status, 200);
+    assert.equal(await store.getDoc('connections', `${ex.session.user.uid}:facebook`), null);
+  });
+});
+

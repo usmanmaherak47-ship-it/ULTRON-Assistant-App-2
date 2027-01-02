@@ -10,12 +10,21 @@ export interface UserProfile {
   updatedAt: number;
 }
 
+export type OAuthPurpose =
+  | 'login'
+  | 'connect_google'
+  | 'connect_youtube'
+  | 'connect_facebook'
+  | 'connect_instagram'
+  | 'connect_tiktok';
+
 export interface OAuthStateRecord {
   stateHash: string;
-  purpose: 'login' | 'connect_google';
+  purpose: OAuthPurpose;
   uid?: string;
   nonce: string;
   codeChallenge: string;
+  codeVerifier?: string;
   appRedirectUri: string;
   requestedScopes: string[];
   expiresAt: number;
@@ -25,7 +34,7 @@ export interface OAuthStateRecord {
 export interface MobileExchangeTicket {
   ticketHash: string;
   uid: string;
-  purpose: 'login' | 'connect_google';
+  purpose: OAuthPurpose;
   codeChallenge: string;
   grantedScopes: string[];
   expiresAt: number;

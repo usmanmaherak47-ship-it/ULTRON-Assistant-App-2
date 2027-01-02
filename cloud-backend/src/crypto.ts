@@ -48,19 +48,6 @@ export async function getGcpIdentityToken(audience: string): Promise<string> {
   return tok;
 }
 
-/** Fetches a Google-signed OIDC ID token from the metadata server for Cloud Run service-to-service IAM. */
-export async function getGcpIdentityToken(audience: string): Promise<string> {
-  if (!audience || !audience.startsWith('https://')) {
-    throw new Error('Valid HTTPS audience is required for GCP identity token');
-  }
-  const url = `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=${encodeURIComponent(audience)}&format=full`;
-  const res = await fetch(url, { headers: { 'Metadata-Flavor': 'Google' } });
-  if (!res.ok) throw new Error(`GCP identity token HTTP ${res.status}`);
-  const tok = (await res.text()).trim();
-  if (!tok) throw new Error('GCP metadata server returned empty identity token');
-  return tok;
-}
-
 /** Production Envelope Encryption backed by Google Cloud KMS REST API (no plaintext refresh tokens in Firestore). */
 export class KmsEnvelopeCrypto implements TokenVaultCrypto {
   readonly mode = 'gcp_kms' as const;

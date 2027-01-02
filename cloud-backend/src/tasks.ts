@@ -23,22 +23,6 @@ export function buildBrowserWorkerHeaders(
   return headers;
 }
 
-/**
- * Separates Cloud Run service identity token from the private application worker token.
- * Never combines both credentials inside the same Authorization header.
- */
-export function buildBrowserWorkerHeaders(
-  workerToken: string,
-  cloudRunIdentityToken?: string,
-  contentType?: string,
-): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (workerToken) headers['X-Workstation-Token'] = workerToken;
-  if (cloudRunIdentityToken) headers['X-Serverless-Authorization'] = `Bearer ${cloudRunIdentityToken}`;
-  if (contentType) headers['Content-Type'] = contentType;
-  return headers;
-}
-
 /** Real Google Cloud Tasks REST dispatcher with OIDC service-to-service auth. */
 export class CloudTasksDispatcher implements TaskDispatcher {
   private cfg: AppConfig;

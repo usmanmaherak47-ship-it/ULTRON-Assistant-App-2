@@ -213,7 +213,7 @@ object SettingsObsidian {
             SearchEntry("brain", "Gemini API Key", "AI & APIs", if (Llm.hasGeminiKey()) "Saved" else "Needs setup", "set_ai", "gemini api key paste test"),
             SearchEntry("globe", "OpenRouter API Key", "AI & APIs", if (Llm.hasOpenRouterKey()) "Saved" else "Optional backup", "set_ai", "openrouter key model backup fallback"),
             SearchEntry("bolt", "Test All AI APIs", "Diagnostics", "Gemini REST + Live + OpenRouter", "diag", "connection test api health internet diagnostic"),
-            SearchEntry("globe", "Connections Hub", "Connectors", "Google, YouTube, Meta, TikTok, Cloud & Research", "connections", "connections connectors google gmail drive calendar youtube facebook instagram tiktok workstation cloud grounding oauth"),
+            SearchEntry("globe", "Connectors", "Connectors", "Google, YouTube, Facebook, Instagram, TikTok", "connections", "connections connectors google gmail drive calendar youtube facebook instagram tiktok workstation cloud grounding oauth"),
             SearchEntry("bolt", "Autonomous Agent", "Agent Center", if (agentReady) "Ready ($engineSummary)" else "Needs key", "agent", "agent autonomous goal react tool calling"),
             SearchEntry("play", "Auto Tasks", "Phone & Messaging", "Screen Plan → Verify", "tasks", "auto tasks plan verify screen"),
             SearchEntry("brain", "Language", "AI & APIs", "${Store.s("lang", "Urdu")} • Lock ON", "set_ai", "language urdu english hindi hinglish lock"),

@@ -461,15 +461,47 @@ $facts"""
         }
     }
 
+    @Volatile private var bargeFrames = 0
+    private val bargeMouth = FloatArray(2)
+
+    /** Computes 16-bit PCM RMS energy for instant barge-in detection. */
+    fun pcmRms(pcm: ByteArray): Double = BargeInPolicy.pcmRms(pcm)
+
+    /** True when mic energy clearly exceeds background/echo while AIRA is speaking. */
+    fun shouldBargeIn(rms: Double, speakerLevel: Float): Boolean =
+        BargeInPolicy.shouldBargeIn(rms, speakerLevel)
+
     private fun startRec() {
         if (rec != null) return
+        bargeFrames = 0
         try {
             rec = Recorder { b ->
                 val g = gl
                 if (g != null && ready) {
-                    // ULTRON bol raha ho to mic band: apni awaaz sun kar khud ko na rok de
-                    val mute = Store.b("halfduplex", true) && _player?.busy() == true
-                    if (!mute) g.sendAudio(b)
+                    val speaking = _player?.busy() == true
+                    val halfDuplex = Store.b("halfduplex", false)
+                    if (halfDuplex && speaking) {
+                        bargeFrames = 0
+                        return@Recorder
+                    }
+                    if (speaking) {
+                        _player?.mouth(bargeMouth)
+                        val rms = pcmRms(b)
+                        if (shouldBargeIn(rms, bargeMouth[0])) {
+                            bargeFrames++
+                            if (bargeFrames >= 2) {
+                                bargeFrames = 0
+                                try { _player?.flush() } catch (_: Throwable) { }
+                                lastAudio = 0L
+                                main.post { curS = null; ui?.status("Sun rahi hoon…") }
+                            }
+                        } else {
+                            bargeFrames = 0
+                        }
+                    } else {
+                        bargeFrames = 0
+                    }
+                    g.sendAudio(b)
                 }
             }.also { it.start() }
             micOn = true
@@ -568,4 +600,25 @@ $facts"""
     } }
 
     override fun onInterrupted() { try { player.flush() } catch (_: Throwable) { }; main.post { curS = null } }
+}
+
+/** Pure JVM-safe energy detector for instant voice barge-in during Gemini Live playback. */
+internal object BargeInPolicy {
+    fun pcmRms(pcm: ByteArray): Double {
+        val samples = pcm.size / 2
+        if (samples <= 0) return 0.0
+        var sumSq = 0.0
+        var i = 0
+        while (i + 1 < pcm.size) {
+            val s = ((pcm[i].toInt() and 0xFF) or (pcm[i + 1].toInt() shl 8)).toShort().toInt()
+            sumSq += s.toDouble() * s.toDouble()
+            i += 2
+        }
+        return kotlin.math.sqrt(sumSq / samples)
+    }
+
+    fun shouldBargeIn(rms: Double, speakerLevel: Float): Boolean {
+        val adaptiveThreshold = 1700.0 + (speakerLevel.coerceIn(0f, 1f) * 1800.0)
+        return rms >= adaptiveThreshold
+    }
 }

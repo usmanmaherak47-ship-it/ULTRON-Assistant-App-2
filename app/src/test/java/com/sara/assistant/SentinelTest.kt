@@ -82,4 +82,31 @@ class SentinelTest {
         assertEquals(3, fallback.size)
         assertTrue(fallback[1].title.contains("Create note"))
     }
+
+    @Test
+    fun runTaskIsAllowedAutomaticallyInBalancedRiskOnlyMode() {
+        assertEquals(ToolTier.WRITE, SentinelPolicy.classify("run_task"))
+        assertEquals(SentinelDecision.Allow, SentinelPolicy.evaluate("run_task", SentinelMode.BALANCED))
+        assertEquals("Risky Only", SentinelMode.BALANCED.shortLabel)
+        assertTrue(SentinelPolicy.evaluate("whatsapp_send", SentinelMode.BALANCED) is SentinelDecision.Ask)
+    }
+
+    @Test
+    fun bargeInDetectsClearSpeechOverSpeakerLevel() {
+        val silence = ByteArray(640)
+        assertEquals(0.0, BargeInPolicy.pcmRms(silence), 0.01)
+
+        // Loud 16-bit PCM signal (~6000 amplitude, little-endian)
+        val loud = ByteArray(640)
+        val sample = 6000
+        for (i in 0 until loud.size step 2) {
+            loud[i] = (sample and 0xFF).toByte()
+            loud[i + 1] = ((sample shr 8) and 0xFF).toByte()
+        }
+        val rms = BargeInPolicy.pcmRms(loud)
+        assertTrue(rms > 5900.0)
+        assertTrue(BargeInPolicy.shouldBargeIn(rms, 0.5f))
+        assertTrue(!BargeInPolicy.shouldBargeIn(500.0, 0.5f))
+        assertTrue(!BargeInPolicy.shouldBargeIn(2200.0, 0.8f))
+    }
 }

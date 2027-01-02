@@ -40,10 +40,20 @@ class SaraAccessibilityService : AccessibilityService() {
         return p
     }
 
-    override fun onServiceConnected() { inst = this }
+    private var cursor: AiraCursorOverlay? = null
+
+    override fun onServiceConnected() {
+        inst = this
+        try { cursor = AiraCursorOverlay(this) } catch (_: Throwable) { }
+    }
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
     override fun onInterrupt() {}
-    override fun onDestroy() { inst = null; super.onDestroy() }
+    override fun onDestroy() {
+        try { cursor?.destroy() } catch (_: Throwable) { }
+        cursor = null
+        inst = null
+        super.onDestroy()
+    }
 
     fun home() { performGlobalAction(GLOBAL_ACTION_HOME) }
 
@@ -52,7 +62,7 @@ class SaraAccessibilityService : AccessibilityService() {
         for (i in 0 until 5) {
             val r = rootInActiveWindow
             if (r != null) return r
-            try { Thread.sleep(250) } catch (e: Exception) { }
+            try { Thread.sleep(100) } catch (e: Exception) { }
         }
         return null
     }
@@ -157,15 +167,19 @@ class SaraAccessibilityService : AccessibilityService() {
         if (!n.isFocused) {
             n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            try { Thread.sleep(300) } catch (e: Exception) { }
+            try { Thread.sleep(90) } catch (e: Exception) { }
         }
+        try {
+            val nr = Rect(); n.getBoundsInScreen(nr)
+            if (!nr.isEmpty) cursor?.showClick(nr.centerX().toFloat(), nr.centerY().toFloat(), typing = true)
+        } catch (_: Throwable) { }
         val showing = n.isShowingHintText
         val cur = if (!replace && n.text != null && !showing) n.text.toString() else ""
         val b = Bundle()
         b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, cur + t)
         var forceReplace = false
         if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) {
-            try { Thread.sleep(300) } catch (e: Exception) { }
+            try { Thread.sleep(90) } catch (e: Exception) { }
             n.refresh()
             val want = (cur + t).length
             val got = n.text?.length ?: 0
@@ -296,6 +310,7 @@ class SaraAccessibilityService : AccessibilityService() {
                     val area = cr.width().toLong() * cr.height()
                     if (cr.contains(u.centerX(), u.centerY()) && area <= nodeArea * 6L && c.performAction(act)) {
                         lastClickPath = "action"
+                        cursor?.showClick(u.centerX().toFloat(), u.centerY().toFloat(), typing = false)
                         return true
                     }
                     break   // bada container mila: uske click par bharosa nahi
@@ -307,6 +322,7 @@ class SaraAccessibilityService : AccessibilityService() {
         lastClickPath = "gesture"
         val x = u.centerX().toFloat()
         val y = u.centerY().toFloat()
+        cursor?.showClick(x, y, typing = false)
         val ok = if (long) gesture(Path().apply { moveTo(x, y) }, 700) else tapPx(x, y)
         if (!ok) lastClickNote = "ungli-tap poora nahi hua"
         return ok
@@ -329,7 +345,10 @@ class SaraAccessibilityService : AccessibilityService() {
         return completed
     }
 
-    fun tapPx(x: Float, y: Float): Boolean = gesture(Path().apply { moveTo(x, y) }, 90)
+    fun tapPx(x: Float, y: Float): Boolean {
+        cursor?.showClick(x, y, typing = false)
+        return gesture(Path().apply { moveTo(x, y) }, 70)
+    }
 
     fun tap(xp: Float, yp: Float): Boolean {
         if (Privacy.blocked(activePkg())) { lastClickNote = "protected app"; return false }
@@ -399,13 +418,13 @@ class SaraAccessibilityService : AccessibilityService() {
         val h = rs.y.toFloat()
         val p = Path()
         when (dir.lowercase()) {
-            "up" -> { p.moveTo(w / 2f, h * 0.75f); p.lineTo(w / 2f, h * 0.25f) }
-            "down" -> { p.moveTo(w / 2f, h * 0.25f); p.lineTo(w / 2f, h * 0.75f) }
-            "left" -> { p.moveTo(w * 0.8f, h / 2f); p.lineTo(w * 0.2f, h / 2f) }
-            "right" -> { p.moveTo(w * 0.2f, h / 2f); p.lineTo(w * 0.8f, h / 2f) }
+            "up" -> { p.moveTo(w / 2f, h * 0.75f); p.lineTo(w / 2f, h * 0.25f); cursor?.showSwipe(w / 2f, h * 0.75f, w / 2f, h * 0.25f) }
+            "down" -> { p.moveTo(w / 2f, h * 0.25f); p.lineTo(w / 2f, h * 0.75f); cursor?.showSwipe(w / 2f, h * 0.25f, w / 2f, h * 0.75f) }
+            "left" -> { p.moveTo(w * 0.8f, h / 2f); p.lineTo(w * 0.2f, h / 2f); cursor?.showSwipe(w * 0.8f, h / 2f, w * 0.2f, h / 2f) }
+            "right" -> { p.moveTo(w * 0.2f, h / 2f); p.lineTo(w * 0.8f, h / 2f); cursor?.showSwipe(w * 0.2f, h / 2f, w * 0.8f, h / 2f) }
             else -> return false
         }
-        return gesture(p, 280)
+        return gesture(p, 220)
     }
 
     /** direction = jis taraf ka content dekhna hai (down = neeche ka content) */

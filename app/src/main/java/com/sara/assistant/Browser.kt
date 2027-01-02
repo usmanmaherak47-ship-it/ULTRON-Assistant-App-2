@@ -393,11 +393,33 @@ object WebAgent {
 
     private fun waitLoad(ms: Long) {
         val end = System.currentTimeMillis() + ms
-        Thread.sleep(300)
-        while (loading && System.currentTimeMillis() < end) Thread.sleep(150)
+        Thread.sleep(120)
+        while (loading && System.currentTimeMillis() < end) Thread.sleep(80)
         loading = false
-        Thread.sleep(350)
+        Thread.sleep(150)
     }
+
+    /** Injects a smooth SVG mouse arrow cursor, click ripple, and element highlight inside the browser page. */
+    private val cursorHelperJs =
+        "window.__airaMove=function(el,kind){try{" +
+            "var c=document.getElementById('__aira_cur');" +
+            "if(!c){c=document.createElement('div');c.id='__aira_cur';" +
+            "c.style.cssText='position:fixed;left:0;top:0;width:28px;height:28px;pointer-events:none;z-index:2147483647;transition:transform 160ms cubic-bezier(.22,.8,.26,1),opacity 200ms;transform:translate(40px,40px);filter:drop-shadow(0 2px 5px rgba(0,0,0,.7))';" +
+            "c.innerHTML='<svg viewBox=\"0 0 24 24\" width=\"26\" height=\"26\"><path d=\"M3 2l7.5 19 2.9-7.4L21 10.6 3 2z\" fill=\"#fff\" stroke=\"#ff2438\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/></svg>';" +
+            "document.documentElement.appendChild(c);}" +
+            "var r=el&&el.getBoundingClientRect?el.getBoundingClientRect():{left:window.innerWidth/2,top:window.innerHeight/2,width:0,height:0};" +
+            "var x=Math.max(4,Math.min(window.innerWidth-12,r.left+(r.width||0)/2));" +
+            "var y=Math.max(4,Math.min(window.innerHeight-12,r.top+(r.height||0)/2));" +
+            "c.style.opacity='1';c.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px)';" +
+            "var ring=document.createElement('div');" +
+            "var col=kind==='type'?'#4ade80':'#ff2438';" +
+            "ring.style.cssText='position:fixed;left:'+Math.round(x-18)+'px;top:'+Math.round(y-18)+'px;width:36px;height:36px;border-radius:50%;border:3px solid '+col+';pointer-events:none;z-index:2147483646;opacity:1;transform:scale(.35);transition:transform 360ms ease-out,opacity 360ms ease-out';" +
+            "document.documentElement.appendChild(ring);" +
+            "requestAnimationFrame(function(){ring.style.transform='scale(1.65)';ring.style.opacity='0'});" +
+            "setTimeout(function(){try{ring.remove()}catch(_){}},420);" +
+            "if(el&&el.style){var old=el.style.outline;el.style.outline='2.5px solid '+col;setTimeout(function(){try{el.style.outline=old}catch(_){}},480)}" +
+            "clearTimeout(window.__airaHide);window.__airaHide=setTimeout(function(){try{c.style.opacity='0'}catch(_){}},2600);" +
+            "}catch(_){}};"
 
     private fun loadAndWait(u: String) {
         loading = true
@@ -496,30 +518,31 @@ object WebAgent {
 
     private fun click(text: String, index: Int): String {
         val r = if (index > 0) {
-            js("(function(n){var e=(window.__ul||[])[n-1];if(!e)return 'NOT_FOUND';e.scrollIntoView({block:'center'});e.click();return 'CLICKED'})($index)")
+            js("(function(n){$cursorHelperJs var e=(window.__ul||[])[n-1];if(!e)return 'NOT_FOUND';e.scrollIntoView({block:'center'});window.__airaMove(e,'click');setTimeout(function(){try{e.click()}catch(_){}},120);return 'CLICKED'})($index)")
         } else {
-            js("(function(q){q=q.toLowerCase();var els=document.querySelectorAll('a,button,[role=button],[role=link],input[type=submit],input[type=button],summary,[onclick]');" +
+            js("(function(q){$cursorHelperJs q=q.toLowerCase();var els=document.querySelectorAll('a,button,[role=button],[role=link],input[type=submit],input[type=button],summary,[onclick]');" +
                 "var best=null,bs=1e9;for(var i=0;i<els.length;i++){var e=els[i];var r=e.getBoundingClientRect();if(r.width<2||r.height<2)continue;" +
                 "var s=getComputedStyle(e);if(s.visibility==='hidden'||s.display==='none')continue;" +
                 "var t=((e.innerText||e.value||e.getAttribute('aria-label')||e.title||'')+'').trim().toLowerCase();if(!t)continue;" +
                 "var k=t.indexOf(q);if(k<0)continue;var sc=t.length-q.length+k*2;if(sc<bs){bs=sc;best=e}}" +
-                "if(!best)return 'NOT_FOUND';best.scrollIntoView({block:'center'});best.click();" +
+                "if(!best)return 'NOT_FOUND';best.scrollIntoView({block:'center'});window.__airaMove(best,'click');setTimeout(function(){try{best.click()}catch(_){}},120);" +
                 "return 'CLICKED: '+((best.innerText||best.value||best.getAttribute('aria-label')||'')+'').trim().slice(0,60)})(" +
                 JSONObject.quote(text) + ")")
         }
         if (r.startsWith("NOT_FOUND") || r.isBlank()) return "NAHI hua: page par '${text.ifBlank { "#$index" }}' nahi mila. browser_links se list dekho ya scroll karo."
         note("Click: " + text.take(30))
-        waitLoad(7000)
+        Thread.sleep(160)
+        waitLoad(6000)
         val (t, u) = pageInfo()
         return "$r. Ab page: $t ($u)"
     }
 
     private fun type(text: String, submit: Boolean): String {
-        val r = js("(function(t,sub){var e=document.activeElement;" +
+        val r = js("(function(t,sub){$cursorHelperJs var e=document.activeElement;" +
             "var ok=function(x){return x&&(x.tagName==='INPUT'||x.tagName==='TEXTAREA'||x.isContentEditable)};" +
             "if(!ok(e)){var c=document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]),textarea,[contenteditable=true]');" +
             "e=null;for(var i=0;i<c.length;i++){var r=c[i].getBoundingClientRect();if(r.width>20&&r.height>10){e=c[i];break}}}" +
-            "if(!e)return 'NO_FIELD';if(e.type==='password')return 'PASSWORD_FIELD';e.focus();" +
+            "if(!e)return 'NO_FIELD';if(e.type==='password')return 'PASSWORD_FIELD';e.scrollIntoView({block:'center'});window.__airaMove(e,'type');e.focus();" +
             "if(e.isContentEditable){e.textContent=t}else{var p=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;" +
             "var d=Object.getOwnPropertyDescriptor(p,'value');if(d&&d.set)d.set.call(e,t);else e.value=t}" +
             "e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));" +
@@ -532,16 +555,16 @@ object WebAgent {
             r.startsWith("PASSWORD_FIELD") -> "Password field mein ULTRON type nahi karta. User khud password daale."
             else -> {
                 note("Type: " + text.take(30))
-                if (submit) { waitLoad(8000); "typed aur submit ho gaya. Natija dekhne ke liye browser_read karo." } else "typed"
+                if (submit) { waitLoad(6000); "typed aur submit ho gaya. Natija dekhne ke liye browser_read karo." } else "typed"
             }
         }
     }
 
     private fun scroll(dir: String): String {
         val sign = if (dir.equals("up", true)) "-" else ""
-        js("window.scrollBy(0,${sign}Math.round(window.innerHeight*0.8))")
+        js("(function(){$cursorHelperJs window.__airaMove(null,'scroll');window.scrollBy(0,${sign}Math.round(window.innerHeight*0.8))})()")
         note("Scroll $dir")
-        Thread.sleep(300)
+        Thread.sleep(100)
         return "scrolled $dir"
     }
 

@@ -40,7 +40,7 @@ enum class ToolTier(val label: String) {
 
 enum class SentinelMode(val id: String, val label: String, val shortLabel: String) {
     READ_ONLY("read_only", "Read-Only (Safe inspect only)", "Read-Only"),
-    BALANCED("balanced", "Balanced (Ask on Sensitive)", "Always Ask"),
+    BALANCED("balanced", "Risky Only (Auto for normal tasks)", "Risky Only"),
     STRICT("strict", "Strict (Ask on Write & Sensitive)", "Strict");
 
     companion object {
@@ -87,7 +87,7 @@ object SentinelPolicy {
     private val sensitiveTools = setOf(
         "whatsapp_message", "whatsapp_send", "whatsapp_reply",
         "call_contact", "sms_draft", "termux_run",
-        "build_apk", "install_app", "run_task", "unlock_phone",
+        "build_apk", "install_app", "unlock_phone",
         // PART 03 — External publishing always requires explicit Sentinel approval
         "facebook_publish", "instagram_publish", "tiktok_upload_draft", "tiktok_publish", "youtube_upload",
         // Phase 1 Cloud Backend — Creating remote cloud tasks requires approval

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { buildGoogleCallbackUri, missingProductionConfig, type AppConfig } from './config.ts';
+import { buildGoogleCallbackUri, buildMetaCallbackUri, buildTiktokCallbackUri, missingProductionConfig, type AppConfig } from './config.ts';
 import { AiModelGateway } from './ai-gateway.ts';
 import { AuthService } from './auth.ts';
 import { enforcePublishApproval, listProviderStatuses, resolveScopesForFeatures } from './connectors.ts';
@@ -143,6 +143,36 @@ export function createApiHandler(deps: ApiDeps) {
         return;
       }
 
+      if (path === '/v1/oauth/meta/callback' && method === 'GET') {
+        if (!limiter.allow(`oauth_cb:${ip}`, 20, 60_000)) {
+          return sendJson(res, 429, { ok: false, error: 'Too many callback requests.' });
+        }
+        const err = url.searchParams.get('error');
+        if (err) return sendJson(res, 400, { ok: false, error: `Meta OAuth denied: ${err}` });
+        const code = url.searchParams.get('code') || '';
+        const state = url.searchParams.get('state') || '';
+        const result = await auth.handleMetaCallback(code, state);
+        if (!result.ok) return sendJson(res, result.status, { ok: false, error: result.error });
+        res.writeHead(302, { Location: result.redirectTo });
+        res.end();
+        return;
+      }
+
+      if (path === '/v1/oauth/tiktok/callback' && method === 'GET') {
+        if (!limiter.allow(`oauth_cb:${ip}`, 20, 60_000)) {
+          return sendJson(res, 429, { ok: false, error: 'Too many callback requests.' });
+        }
+        const err = url.searchParams.get('error');
+        if (err) return sendJson(res, 400, { ok: false, error: `TikTok OAuth denied: ${err}` });
+        const code = url.searchParams.get('code') || '';
+        const state = url.searchParams.get('state') || '';
+        const result = await auth.handleTiktokCallback(code, state);
+        if (!result.ok) return sendJson(res, result.status, { ok: false, error: result.error });
+        res.writeHead(302, { Location: result.redirectTo });
+        res.end();
+        return;
+      }
+
       if (path === '/v1/auth/mobile/exchange' && method === 'POST') {
         if (!limiter.allow(`mobile_ex:${ip}`, 20, 60_000)) {
           return sendJson(res, 429, { ok: false, error: 'Rate limit exceeded.' });
@@ -243,7 +273,60 @@ export function createApiHandler(deps: ApiDeps) {
         }
         const userConns = await store.listDocsByOwner<ConnectionMetadata>('connections', user.uid, 20);
         const connected = new Set(userConns.filter((c) => c.status === 'CONNECTED').map((c) => c.provider));
-        return sendJson(res, 200, { ok: true, providers: listProviderStatuses(cfg, connected) });
+        return sendJson(res, 200, {
+          ok: true,
+          providers: listProviderStatuses(cfg, connected),
+          callbackUris: {
+            google: buildGoogleCallbackUri(cfg),
+            youtube: buildGoogleCallbackUri(cfg),
+            facebook: buildMetaCallbackUri(cfg),
+            instagram: buildMetaCallbackUri(cfg),
+            tiktok: buildTiktokCallbackUri(cfg),
+          },
+        });
+      }
+
+      // Unified 1-tap OAuth authorize & disconnect for YouTube, Facebook, Instagram, TikTok
+      const connAuthMatch = path.match(/^\/v1\/connections\/(youtube|facebook|instagram|tiktok)\/authorize$/);
+      if (connAuthMatch && method === 'POST') {
+        if (!limiter.allow(`conn_auth:${user.uid}`, 20, 60_000)) {
+          return sendJson(res, 429, { ok: false, error: 'Too many authorization requests.' });
+        }
+        const provider = connAuthMatch[1] as 'youtube' | 'facebook' | 'instagram' | 'tiktok';
+        const body = await readJsonBody(req);
+        const appRedirectUri = typeof body.redirect_uri === 'string' ? body.redirect_uri : undefined;
+        if (provider === 'youtube') {
+          const challenge = String(body.code_challenge || '');
+          const ytScopes = resolveScopesForFeatures(['youtube_read', 'youtube_analytics', 'youtube_upload']);
+          const r = await auth.startGoogleAuth({
+            codeChallenge: challenge,
+            appRedirectUri,
+            purpose: 'connect_youtube',
+            uid: user.uid,
+            requestedScopes: ytScopes,
+          });
+          if (!r.ok) return sendJson(res, r.status, { ok: false, error: r.error });
+          return sendJson(res, 200, { ok: true, provider, authUrl: r.authUrl });
+        }
+        if (provider === 'facebook' || provider === 'instagram') {
+          const r = await auth.startMetaAuth({ uid: user.uid, provider, appRedirectUri });
+          if (!r.ok) return sendJson(res, r.status, { ok: false, error: r.error });
+          return sendJson(res, 200, { ok: true, provider, authUrl: r.authUrl });
+        }
+        const r = await auth.startTiktokAuth({ uid: user.uid, appRedirectUri });
+        if (!r.ok) return sendJson(res, r.status, { ok: false, error: r.error });
+        return sendJson(res, 200, { ok: true, provider, authUrl: r.authUrl });
+      }
+
+      const connDiscMatch = path.match(/^\/v1\/connections\/(youtube|facebook|instagram|tiktok)\/disconnect$/);
+      if (connDiscMatch && method === 'POST') {
+        if (!limiter.allow(`conn_auth:${user.uid}`, 20, 60_000)) {
+          return sendJson(res, 429, { ok: false, error: 'Rate limit exceeded.' });
+        }
+        const provider = connDiscMatch[1] as 'youtube' | 'facebook' | 'instagram' | 'tiktok';
+        await auth.disconnectProvider(user.uid, provider);
+        await recordAudit(store, user.uid, 'connector_disconnect', provider, 'allow', `Disconnected ${provider}`);
+        return sendJson(res, 200, { ok: true, provider, status: 'DISCONNECTED' });
       }
 
       // Social publish guard (always requires explicit Sentinel approval flag)
