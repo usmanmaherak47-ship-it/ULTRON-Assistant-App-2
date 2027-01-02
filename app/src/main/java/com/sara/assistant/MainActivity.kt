@@ -87,6 +87,7 @@ class MainActivity : Activity(), Brain.UI {
     private var ocrResult = ""
     private var taskViewId = 0L
     private var micHolder: FrameLayout? = null
+    private var cosmicDashHolder: CosmicDashboardCenter.Holder? = null
     private val pageByScreen = HashMap<String, Int>()
     private fun landscapeUi() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -260,6 +261,11 @@ class MainActivity : Activity(), Brain.UI {
         "tasks" -> "Auto Tasks"
         "agent" -> "Agent Command Center"
         "hub_ai" -> "AI & Voice"
+        "ai_search" -> "Search in Settings"
+        "wakeword" -> "Hey AIRA Wake Word"
+        "personality" -> "Personality"
+        "ai_memory" -> "Memory & Style"
+        "ai_rules" -> "AI Rules"
         "hub_workspace" -> "Workspace"
         "connections" -> "Connectors"
         "cloud_backend" -> "AIRA Cloud Backend"
@@ -283,7 +289,11 @@ class MainActivity : Activity(), Brain.UI {
         "tracker" -> "Expense & Habits"
         "routines" -> "Voice Routines"
         "ocr" -> "OCR & Clipboard"
-        "quickhub" -> "Widget & Bubble"
+        "quickhub" -> "Pill / Orb & Wake Word"
+        "playground" -> "AI Playground & Agents"
+        "promptstudio" -> "Prompt Studio & Plugins"
+        "appinspector" -> "SK App Inspector"
+        "setupguides" -> "Setup Videos & Guides"
         else -> ""
     }
 
@@ -349,6 +359,16 @@ class MainActivity : Activity(), Brain.UI {
         if (intent?.getBooleanExtra(FloatingBubbleService.EXTRA_START_VOICE, false) == true) {
             hd.postDelayed({ if (!isFinishing && !isDestroyed && !Brain.active) power() }, 650)
         }
+        WakeWordEngine.onWakeTriggered = { trailingCmd ->
+            hd.post {
+                if (isFinishing || isDestroyed) return@post
+                tab("home")
+                if (!Brain.active) power()
+                if (trailingCmd.isNotBlank()) {
+                    hd.postDelayed({ Brain.tell(trailingCmd) }, 1100L)
+                }
+            }
+        }
         handleCloudOAuthIntent(intent)
     }
 
@@ -385,14 +405,16 @@ class MainActivity : Activity(), Brain.UI {
         super.onResume()
         WebAgent.resume()
         Sentinel.attachActivity(this)
+        WakeWordEngine.onActivityResume(this)
         if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
         applyImmersiveMode()
-        if (cur in setOf("perms", "settings", "wa", "termux", "unlock", "set_phone", "set_priv", "tasks", "taskview", "syscontrols", "calls", "quickhub")) render(false)
+        if (cur in setOf("perms", "settings", "wa", "termux", "unlock", "set_phone", "set_priv", "tasks", "taskview", "syscontrols", "calls", "quickhub", "setupguides", "hub_ai", "ai_search", "wakeword", "personality", "ai_memory", "ai_rules")) render(false)
     }
 
     override fun onPause() {
+        WakeWordEngine.onActivityPause()
         Sentinel.detachActivity(this)
         WebAgent.pause()
         super.onPause()
@@ -552,13 +574,22 @@ class MainActivity : Activity(), Brain.UI {
     // ---------------- Brain.UI ----------------
     override fun changed() { hd.post { if (cur == "chat") refreshChat() } }
     override fun state() { hd.post {
-        if (cur != "home" || isFinishing || isDestroyed) return@post
-        val h = micHolder
-        if (h == null) { render(false); return@post }
-        // poori screen dobara nahi banate (isse flash hota tha): sirf mic button badalta hai
-        ringAnim?.cancel(); ringAnim = null
-        h.removeAllViews()
-        h.addView(micButton(), FrameLayout.LayoutParams(-1, -1))
+        if (isFinishing || isDestroyed) return@post
+        if (cur == "home") {
+            val cosmic = cosmicDashHolder
+            if (cosmic != null) {
+                cosmic.refreshMic()
+                return@post
+            }
+            val h = micHolder
+            if (h == null) { render(false); return@post }
+            // poori screen dobara nahi banate (isse flash hota tha): sirf mic button badalta hai
+            ringAnim?.cancel(); ringAnim = null
+            h.removeAllViews()
+            h.addView(micButton(), FrameLayout.LayoutParams(-1, -1))
+        } else if (cur == "hub_ai") {
+            render(false)
+        }
     } }
     override fun status(t: String) { hd.post {
         if (!isFinishing && !isDestroyed && t != "Ready" && !t.startsWith("Kaam:") && t.isNotBlank()) toast(t)
@@ -586,7 +617,15 @@ class MainActivity : Activity(), Brain.UI {
             "settings" -> tab("settings")
             "display" -> tab("display")
             "profile" -> tab("profile")
-            "youtube" -> openSocialApp("com.google.android.youtube", "https://www.youtube.com")
+            "diag" -> tab("diag")
+            "youtube" -> {
+                if (com.sara.assistant.connectors.WebSessionChecker.isWebConnected("youtube")) {
+                    WebAgent.userLoad("https://studio.youtube.com/")
+                    toast("Opening YouTube Studio in ULTRON Browser…")
+                } else {
+                    openSocialApp("com.google.android.youtube", "https://www.youtube.com")
+                }
+            }
             "chatgpt" -> openSocialApp("com.openai.chatgpt", "https://chatgpt.com")
             "chat" -> tab("chat")
         }
@@ -621,7 +660,7 @@ class MainActivity : Activity(), Brain.UI {
             CrashLog.crumb("screen $cur")
             ActivityLog.listener = null
             ringAnim?.cancel(); ringAnim = null
-            chatBox = null; chatScroll = null; micHolder = null
+            chatBox = null; chatScroll = null; micHolder = null; cosmicDashHolder = null
             val v = build()
             window.statusBarColor = if (Th.dark) 0xFF050000.toInt() else 0xFFFFF6F6.toInt()
             setContentView(v)
@@ -684,15 +723,24 @@ class MainActivity : Activity(), Brain.UI {
             else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
         val root = FrameLayout(this).apply { background = bgDrawable() }
-        if (cur == "home") {
-            root.addView(UltronDashboardView(this) { dashboardAction(it) }, FrameLayout.LayoutParams(-1, -1))
-            try {
-                root.addView(BrowserOverlay(this), FrameLayout.LayoutParams(-1, -1))
-            } catch (t: Throwable) {
-                CrashLog.crumb("BrowserOverlay failed: ${t.message}")
-                toast("Browser panel shuru nahi hua: ${t.message}")
-            }
-        } else if (cur == "settings" || cur == "hub_ai" || cur == "hub_workspace") {
+        if (CosmicShell.isCosmicRoute(cur)) {
+            root.background = CosmicTheme.cosmicBg()
+            root.addView(
+                CosmicShell.build(
+                    ctx = this,
+                    curRoute = cur,
+                    versionName = ver(),
+                    centerContent = screen(),
+                    onNavigate = { dest ->
+                        when (dest) {
+                            "home", "hub_ai", "hub_workspace", "connections", "set_phone", "sites", "settings" -> tab(dest)
+                            else -> go(dest)
+                        }
+                    }
+                ),
+                FrameLayout.LayoutParams(-1, -1)
+            )
+        } else if (cur == "settings" || cur == "hub_workspace") {
             root.background = SettingsObsidian.obsidianBg()
             root.addView(screen(), FrameLayout.LayoutParams(-1, -1))
         } else {
@@ -705,7 +753,9 @@ class MainActivity : Activity(), Brain.UI {
             col.addView(screen(), LinearLayout.LayoutParams(-1, 0, 1f))
             root.addView(col, FrameLayout.LayoutParams(-1, -1))
         }
-        if (Store.b("edgeglow", true) && !SaraService.glowActive) root.addView(EdgeGlowView(this), FrameLayout.LayoutParams(-1, -1))
+        if (Store.b("edgeglow", true) && !SaraService.glowActive && !CosmicShell.isCosmicRoute(cur)) {
+            root.addView(EdgeGlowView(this), FrameLayout.LayoutParams(-1, -1))
+        }
         return root
     }
 
@@ -745,7 +795,19 @@ class MainActivity : Activity(), Brain.UI {
     }
 
     private fun screen(): View = when (cur) {
-        "home" -> home()
+        "home" -> {
+            val holder = CosmicDashboardCenter.build(
+                ctx = this,
+                onToggleVoice = { power() },
+                onNavigate = { dest -> go(dest) },
+                onOpenCamera = {
+                    try { startActivityForResult(Intent("android.media.action.IMAGE_CAPTURE"), 9) }
+                    catch (_: Exception) { toast("Camera app nahi mili") }
+                }
+            )
+            cosmicDashHolder = holder
+            holder.root
+        }
         "chat" -> chat()
         "features" -> features()
         "explore" -> explore()
@@ -781,11 +843,35 @@ class MainActivity : Activity(), Brain.UI {
         "openrouter" -> openRouterScreen()
         "tasks" -> tasksScreen()
         "agent" -> agentScreen()
-        "hub_ai" -> BlockAiVoice.build(
+        "hub_ai" -> CosmicAiVoiceCenter.buildMain(
+            ctx = this,
+            onNavigate = { dest -> go(dest) },
+            onToggleVoice = { power(); render(false) }
+        )
+        "ai_search" -> CosmicAiVoiceCenter.buildSearch(
+            ctx = this,
+            onBack = { back() },
+            onNavigate = { dest -> go(dest) }
+        )
+        "wakeword" -> CosmicAiVoiceCenter.buildWakeWord(
+            ctx = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "personality" -> CosmicAiVoiceCenter.buildPersonality(
+            ctx = this,
+            onBack = { back() },
+            onRefresh = { render(false) }
+        )
+        "ai_memory" -> CosmicAiVoiceCenter.buildMemory(
             ctx = this,
             onBack = { back() },
             onNavigate = { dest -> go(dest) },
-            onToggleVoice = { power(); render(false) },
+            onRefresh = { render(false) }
+        )
+        "ai_rules" -> CosmicAiVoiceCenter.buildAiRules(
+            ctx = this,
+            onBack = { back() },
             onRefresh = { render(false) }
         )
         "hub_workspace" -> BlockWorkspace.build(
@@ -802,7 +888,12 @@ class MainActivity : Activity(), Brain.UI {
             ctx = this,
             onRefresh = { render(false) },
             onOpenAiSettings = { go("set_ai") },
-            onOpenCloudBackend = { go("cloud_backend") }
+            onOpenCloudBackend = { go("cloud_backend") },
+            onOpenStudioInBrowser = { url ->
+                WebAgent.userLoad(url)
+                tab("home")
+                toast("Opening Studio in ULTRON Browser…")
+            }
         )
         "cloud_backend" -> CloudBackendScreen.build(
             ctx = this,
@@ -840,6 +931,22 @@ class MainActivity : Activity(), Brain.UI {
             } catch (_: Throwable) { toast("Photo picker nahi khul saka") }
         }, ocrResult)
         "quickhub" -> FeatureScreens.quickHubScreen(this) { render(false) }
+        "playground" -> ProStudioScreens.playgroundScreen(this, { prompt ->
+            if (sendChat(prompt)) go("chat")
+        }) { render(false) }
+        "promptstudio" -> ProStudioScreens.promptStudioScreen(this, { prompt ->
+            if (sendChat(prompt)) go("chat")
+        }) { render(false) }
+        "appinspector" -> ProStudioScreens.appInspectorScreen(this) { dest -> go(dest) }
+        "setupguides" -> ProStudioScreens.setupGuidesScreen(
+            this,
+            onOpenBrowserUrl = { url ->
+                WebAgent.userLoad(url)
+                tab("home")
+                toast("Opening video guide in ULTRON Browser…")
+            },
+            onNavigate = { dest -> go(dest) }
+        )
         else -> home()
     }
 

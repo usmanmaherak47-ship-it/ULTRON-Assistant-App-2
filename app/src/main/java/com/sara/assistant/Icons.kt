@@ -144,6 +144,24 @@ class IconView(ctx: Context, private val name: String, private val col: Int) : V
             "smile" -> { ring(c, 12f, 12f, 9f); dot(c, 9f, 10f, 1f); dot(c, 15f, 10f, 1f); arc(c, 8f, 9f, 16f, 17f, 20f, 140f) }
             "circle" -> ring(c, 12f, 12f, 8f)
             "book" -> { box(c, 4f, 4f, 20f, 20f, 2f); ln(c, 12f, 4f, 12f, 20f) }
+            "phone" -> { box(c, 7f, 2.5f, 17f, 21.5f, 2.5f); dot(c, 12f, 18.5f, 0.9f) }
+            "link" -> {
+                arc(c, 4f, 7f, 13f, 17f, 90f, 180f); ln(c, 8.5f, 7f, 11f, 7f); ln(c, 8.5f, 17f, 11f, 17f)
+                arc(c, 11f, 7f, 20f, 17f, -90f, 180f); ln(c, 13f, 7f, 15.5f, 7f); ln(c, 13f, 17f, 15.5f, 17f)
+                ln(c, 9f, 12f, 15f, 12f)
+            }
+            "refresh" -> {
+                arc(c, 4.5f, 4.5f, 19.5f, 19.5f, 35f, 285f)
+                poly(c, 19f, 4f, 20f, 9.5f, 14.5f, 8.5f)
+            }
+            "download" -> {
+                ln(c, 12f, 4f, 12f, 15f); pl(c, 8f, 11f, 12f, 15.5f, 16f, 11f)
+                pl(c, 5f, 16f, 5f, 19.5f, 19f, 19.5f, 19f, 16f)
+            }
+            "cube" -> {
+                poly(c, 12f, 3f, 20f, 7.5f, 20f, 16.5f, 12f, 21f, 4f, 16.5f, 4f, 7.5f)
+                pl(c, 4f, 7.5f, 12f, 12f, 20f, 7.5f); ln(c, 12f, 12f, 12f, 21f)
+            }
             else -> ring(c, 12f, 12f, 8f)
         }
     }

@@ -89,21 +89,26 @@ object GoogleOAuthManager {
 
     fun accountStatus(): ConnectedAccount {
         val granted = grantedScopes()
+        val webConn = WebSessionChecker.isWebConnected("google")
         val status = when {
+            accessToken().isNotBlank() || webConn -> ConnectionStatus.CONNECTED
             !isConfigured() -> ConnectionStatus.NOT_CONFIGURED
-            accessToken().isBlank() -> ConnectionStatus.AUTHORIZATION_REQUIRED
-            else -> ConnectionStatus.CONNECTED
+            else -> ConnectionStatus.AUTHORIZATION_REQUIRED
         }
+        val accName = try {
+            Store.s(PREF_NAME).ifBlank { Store.s(PREF_EMAIL) }.ifBlank { WebSessionChecker.savedAccountName("google") }
+        } catch (_: Throwable) { "" }
         return ConnectedAccount(
             provider = ConnectorProvider.GOOGLE,
             status = status,
-            accountName = try { Store.s(PREF_NAME).ifBlank { Store.s(PREF_EMAIL) } } catch (_: Throwable) { "" },
+            accountName = accName,
             accountId = try { Store.s(PREF_EMAIL) } catch (_: Throwable) { "" },
             grantedScopes = granted,
-            note = when (status) {
-                ConnectionStatus.NOT_CONFIGURED -> "Set Google OAuth Client ID in Connections Hub (no secrets in APK)."
-                ConnectionStatus.AUTHORIZATION_REQUIRED -> "Client ID set; complete OAuth sign-in to authorize."
-                else -> "Incremental scopes active: ${granted.size}"
+            note = when {
+                accessToken().isNotBlank() -> "Incremental scopes active: ${granted.size}"
+                webConn -> "Connected to ULTRON via Google Web Portal (myaccount.google.com)."
+                status == ConnectionStatus.NOT_CONFIGURED -> "Connect via free in-app Google portal in Connectors Hub."
+                else -> "Client ID set; complete sign-in to authorize."
             }
         )
     }
@@ -133,8 +138,15 @@ open class GoogleApiClient(
     }
 
     fun accountInfo(): ConnectorResult {
+        val webConn = WebSessionChecker.isWebConnected("google")
+        if (tokenProvider().isBlank() && webConn) {
+            val accName = WebSessionChecker.savedAccountName("google").ifBlank { "Google Web Account" }
+            return ConnectorResult(true, ConnectorProvider.GOOGLE, ConnectionStatus.CONNECTED,
+                "Connected to ULTRON: $accName (Studio/Account URL: https://myaccount.google.com/). Use browser_open + browser_read to inspect.",
+                accName)
+        }
         if (!GoogleOAuthManager.isConfigured()) {
-            return ConnectorResult(false, ConnectorProvider.GOOGLE, ConnectionStatus.NOT_CONFIGURED, "Google OAuth Client ID not configured.")
+            return ConnectorResult(false, ConnectorProvider.GOOGLE, ConnectionStatus.NOT_CONFIGURED, "Google not connected. Tap Connect in Connectors Hub.")
         }
         if (tokenProvider().isBlank()) {
             return ConnectorResult(false, ConnectorProvider.GOOGLE, ConnectionStatus.AUTHORIZATION_REQUIRED, "Authorize Google account first.")
@@ -205,23 +217,37 @@ class YouTubeConnector(
     fun accountStatus(): ConnectedAccount {
         val tok = tokenProvider()
         val hasYt = GoogleOAuthManager.scopePresent("youtube")
+        val webConn = WebSessionChecker.isWebConnected("youtube")
+        val chName = try { Store.s("yt_channel_name").ifBlank { WebSessionChecker.savedAccountName("youtube") } } catch (_: Throwable) { "" }
         val status = when {
+            tok.isNotBlank() && hasYt -> ConnectionStatus.CONNECTED
+            webConn -> ConnectionStatus.CONNECTED
             !GoogleOAuthManager.isConfigured() -> ConnectionStatus.NOT_CONFIGURED
             tok.isBlank() -> ConnectionStatus.AUTHORIZATION_REQUIRED
-            !hasYt -> ConnectionStatus.PERMISSION_REQUIRED
-            else -> ConnectionStatus.CONNECTED
+            else -> ConnectionStatus.PERMISSION_REQUIRED
         }
         return ConnectedAccount(
             provider = ConnectorProvider.YOUTUBE,
             status = status,
-            accountName = try { Store.s("yt_channel_name") } catch (_: Throwable) { "" },
-            missingScopes = if (!hasYt) listOf(GoogleScopes.YOUTUBE_READ, GoogleScopes.YOUTUBE_ANALYTICS) else emptyList(),
-            note = "YouTube Analytics data typically has a 48–72h processing delay (not live real-time)."
+            accountName = chName,
+            missingScopes = if (status == ConnectionStatus.CONNECTED) emptyList() else listOf(GoogleScopes.YOUTUBE_READ, GoogleScopes.YOUTUBE_ANALYTICS),
+            note = if (webConn && tok.isBlank()) "Connected to ULTRON via YouTube Studio Web (https://studio.youtube.com/)."
+            else "YouTube Analytics data typically has a 48–72h processing delay (not live real-time)."
         )
     }
 
     fun channelInfo(): ConnectorResult {
-        if (tokenProvider().isBlank()) return ConnectorResult(false, ConnectorProvider.YOUTUBE, ConnectionStatus.AUTHORIZATION_REQUIRED, "Connect Google account with YouTube scope.")
+        val tok = tokenProvider()
+        val webConn = WebSessionChecker.isWebConnected("youtube")
+        if (tok.isBlank()) {
+            if (webConn) {
+                val ch = WebSessionChecker.savedAccountName("youtube")
+                val chText = if (ch.isNotBlank()) "YouTube Channel: $ch" else "YouTube Studio connected (open https://studio.youtube.com/ via browser_open + browser_read to view channel name & live dashboard stats)."
+                return ConnectorResult(true, ConnectorProvider.YOUTUBE, ConnectionStatus.CONNECTED, chText,
+                    "studio_url=https://studio.youtube.com/ | channel=$ch")
+            }
+            return ConnectorResult(false, ConnectorProvider.YOUTUBE, ConnectionStatus.AUTHORIZATION_REQUIRED, "YouTube Studio not connected. Connect in Connectors Hub.")
+        }
         return try {
             val (code, raw) = get("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true")
             when (code) {

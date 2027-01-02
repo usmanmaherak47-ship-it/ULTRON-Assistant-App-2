@@ -504,14 +504,23 @@ object FeatureScreens {
         return wrap(act, root)
     }
 
-    // ---------------- 8. Floating Bubble & Home Widget ----------------
+    // ---------------- 8. Floating Bubble, Wake Word & Home Widget ----------------
     fun quickHubScreen(act: Activity, refresh: () -> Unit): View {
         val root = col(act)
         val hasOverlay = Settings.canDrawOverlays(act)
         val running = FloatingBubbleService.running
+        val shape = FloatingBubbleService.shape()
+        val sizeLbl = FloatingBubbleService.sizeLabel()
+        val themeLbl = FloatingBubbleService.accentTheme()
+
+        val shapeTitle = when (shape) {
+            "pill" -> "Pill Capsule"
+            "circle" -> "Circle Ring"
+            else -> "Orb Circle"
+        }
         root.addView(card(act) {
-            addView(tv(act, "Floating Quick Bubble", 15f, Th.text, true))
-            addView(tv(act, "Kisi bhi app ke upar chhota red ULTRON orb dikhaye — ek tap par voice launch!", 13f, Th.mut).apply { setPadding(0, dp(act, 4), 0, dp(act, 8)) })
+            addView(tv(act, "Floating Quick Bubble ($shapeTitle)", 15f, Th.text, true))
+            addView(tv(act, "Kisi bhi app ke upar floating ULTRON $shape — ek tap par voice launch!", 13f, Th.mut).apply { setPadding(0, dp(act, 4), 0, dp(act, 8)) })
             if (!hasOverlay) {
                 addView(btn(act, "Enable Overlay Permission", 0xFF7F1D1D.toInt()) {
                     try {
@@ -525,7 +534,92 @@ object FeatureScreens {
                     main.postDelayed({ refresh() }, 250)
                 }, LinearLayout.LayoutParams(-1, -2))
             }
+
+            // Shape toggle row: Orb vs Pill vs Circle
+            val sRow = row(act).apply { setPadding(0, dp(act, 8), 0, 0) }
+            sRow.addView(btn(act, if (shape == "orb") "✓ Orb" else "Orb", if (shape == "orb") 0xFF1F7A42.toInt() else 0xFF2B2B34.toInt()) {
+                Store.put("bubble_shape", "orb")
+                FloatingBubbleService.refreshIfRunning(act)
+                refresh()
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            sRow.addView(View(act), LinearLayout.LayoutParams(dp(act, 6), 1))
+            sRow.addView(btn(act, if (shape == "pill") "✓ Pill" else "Pill", if (shape == "pill") 0xFF1F7A42.toInt() else 0xFF2B2B34.toInt()) {
+                Store.put("bubble_shape", "pill")
+                FloatingBubbleService.refreshIfRunning(act)
+                refresh()
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            sRow.addView(View(act), LinearLayout.LayoutParams(dp(act, 6), 1))
+            sRow.addView(btn(act, if (shape == "circle") "✓ Circle" else "Circle", if (shape == "circle") 0xFF1F7A42.toInt() else 0xFF2B2B34.toInt()) {
+                Store.put("bubble_shape", "circle")
+                FloatingBubbleService.refreshIfRunning(act)
+                refresh()
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(sRow)
+
+            // Size + Color row
+            val cRow = row(act).apply { setPadding(0, dp(act, 6), 0, 0) }
+            cRow.addView(btn(act, "Size: $sizeLbl", 0xFF3F1218.toInt()) {
+                val opts = arrayOf("Compact", "Medium", "Large")
+                AlertDialog.Builder(act).setTitle("Bubble Size").setItems(opts) { _, idx ->
+                    Store.put("bubble_size", opts[idx])
+                    FloatingBubbleService.refreshIfRunning(act)
+                    refresh()
+                }.show()
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            cRow.addView(View(act), LinearLayout.LayoutParams(dp(act, 6), 1))
+            cRow.addView(btn(act, "Color: $themeLbl", 0xFF3F1218.toInt()) {
+                val opts = arrayOf("Cosmic", "Crimson", "Emerald", "Obsidian")
+                AlertDialog.Builder(act).setTitle("Bubble Accent").setItems(opts) { _, idx ->
+                    Store.put("bubble_theme", opts[idx])
+                    FloatingBubbleService.refreshIfRunning(act)
+                    refresh()
+                }.show()
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(cRow)
         })
+
+        gap(act, root)
+
+        // Offline Whisper & Wake Word Card
+        val wakeOn = WakeWordEngine.isEnabled()
+        val offlineOn = WakeWordEngine.preferOffline()
+        val wakePhrase = WakeWordEngine.wakePhrase()
+        root.addView(card(act) {
+            addView(tv(act, "Offline Whisper & Wake Word", 15f, Th.text, true))
+            addView(tv(act, "Free on-device speech wake loop: \"${wakePhrase}\" bolne par AIRA Live khud start ho jati hai (${WakeWordEngine.statusText}).", 12.5f, Th.mut).apply {
+                setPadding(0, dp(act, 4), 0, dp(act, 8))
+            })
+            val wRow = row(act)
+            wRow.addView(btn(act, if (wakeOn) "Wake Word: ON" else "Wake Word: OFF", if (wakeOn) 0xFF1F7A42.toInt() else 0xFFD00018.toInt()) {
+                if (!wakeOn && act.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    act.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+                    toast(act, "Pehle Mic permission allow karein")
+                } else {
+                    WakeWordEngine.setEnabled(act, !wakeOn)
+                    refresh()
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            wRow.addView(View(act), LinearLayout.LayoutParams(dp(act, 6), 1))
+            wRow.addView(btn(act, if (offlineOn) "Offline Engine: ON" else "Offline Engine: AUTO", 0xFF3F1218.toInt()) {
+                Store.put("offline_whisper_on", !offlineOn)
+                if (wakeOn) { WakeWordEngine.stopLoop(); WakeWordEngine.startLoop(act) }
+                refresh()
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(wRow)
+
+            addView(btn(act, "Wake Phrase: \"$wakePhrase\"", 0xFF2B2B34.toInt()) {
+                val et = field(act, "e.g. Hey AIRA, Hey ULTRON", wakePhrase)
+                AlertDialog.Builder(act).setTitle("Custom Wake Phrase").setView(et)
+                    .setPositiveButton("Save") { _, _ ->
+                        val p = et.text.toString().trim().ifBlank { "Hey AIRA" }
+                        Store.put("wake_phrase", p)
+                        if (wakeOn) { WakeWordEngine.stopLoop(); WakeWordEngine.startLoop(act) }
+                        refresh()
+                    }
+                    .setNegativeButton("Cancel", null).show()
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(act, 6) })
+        })
+
         gap(act, root)
         root.addView(card(act) {
             addView(tv(act, "Home Screen Widget", 15f, Th.text, true))

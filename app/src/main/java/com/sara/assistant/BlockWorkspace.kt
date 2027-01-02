@@ -3,7 +3,6 @@ package com.sara.assistant
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.provider.Settings
 import android.view.View
 import android.widget.Toast
 
@@ -62,6 +61,27 @@ object BlockWorkspace {
                 onClick = { onNavigate("termux") }
             ),
             SidebarHub.BlockItem(
+                icon = "search",
+                title = "SK App Inspector",
+                sub = "Inspect installed apps, SDK versions, permissions & APK Lab",
+                dotColor = SettingsObsidian.DOT_ACTIVE,
+                onClick = { onNavigate("appinspector") }
+            ),
+            SidebarHub.BlockItem(
+                icon = "brain",
+                title = "AI Playground & Agents",
+                sub = "Custom specialist agents & direct prompt sandbox",
+                dotColor = SettingsObsidian.DOT_ACTIVE,
+                onClick = { onNavigate("playground") }
+            ),
+            SidebarHub.BlockItem(
+                icon = "bolt",
+                title = "Prompt Studio & Plugins",
+                sub = "Templates & live plugins for AIRA",
+                dotColor = SettingsObsidian.DOT_ACTIVE,
+                onClick = { onNavigate("promptstudio") }
+            ),
+            SidebarHub.BlockItem(
                 icon = "camera",
                 title = "Photos & Media",
                 sub = "Open device gallery or scan photo text (OCR)",
@@ -69,18 +89,18 @@ object BlockWorkspace {
                 onClick = { showPhotosDialog(ctx, onNavigate) }
             ),
             SidebarHub.BlockItem(
-                icon = "check",
-                title = "Setup Checklist",
-                sub = "$setupScore/4 core services connected • Tap to fix",
+                icon = "play",
+                title = "Setup Videos & Guides",
+                sub = "$setupScore/4 services connected • Video & step-by-step walkthroughs",
                 badge = if (setupScore == 4) "OK" else "$setupScore/4",
-                onClick = { showSetupChecklist(ctx, onNavigate) }
+                onClick = { onNavigate("setupguides") }
             )
         )
 
         return SidebarHub.build(
             ctx = ctx,
             title = "Workspace",
-            subtitle = "Documents, Browser, Coding, Terminal & Media",
+            subtitle = "Documents, Browser, Coding, App Inspector & Setup Guides",
             items = items,
             onBack = onBack
         )
@@ -109,33 +129,6 @@ object BlockWorkspace {
                     }
                     1 -> onNavigate("ocr")
                     2 -> onNavigate("docs")
-                }
-            }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
-    private fun showSetupChecklist(ctx: Context, onNavigate: (String) -> Unit) {
-        val hasApi = Llm.hasAnyKey()
-        val hasAcc = SaraAccessibilityService.inst != null
-        val hasMic = ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val hasTermux = try { Termux.permitted(ctx) } catch (_: Throwable) { false }
-        val lines = arrayOf(
-            "${if (hasApi) "✓" else "○"} AI API Key (${Llm.activeEngineSummary()})",
-            "${if (hasAcc) "✓" else "○"} Accessibility Service (Phone Control)",
-            "${if (hasMic) "✓" else "○"} Microphone Permission (Live Voice)",
-            "${if (hasTermux) "✓" else "○"} Termux Command Bridge"
-        )
-        AlertDialog.Builder(ctx)
-            .setTitle("ULTRON Setup Checklist")
-            .setItems(lines) { _, which ->
-                when (which) {
-                    0 -> onNavigate("set_ai")
-                    1 -> try {
-                        ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (_: Throwable) { onNavigate("set_phone") }
-                    2 -> onNavigate("perms")
-                    3 -> onNavigate("termux")
                 }
             }
             .setNegativeButton("Close", null)

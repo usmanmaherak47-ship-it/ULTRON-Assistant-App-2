@@ -212,11 +212,18 @@ object WebAgent {
 
         w.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
-                val sc = r.url.scheme ?: ""
-                if (sc == "http" || sc == "https" || sc == "about") return false
-                // whatsapp:, market:, tel:, intent: jaise links se asli app khul jaye.
+                val uStr = r.url.toString()
+                val sc = (r.url.scheme ?: "").lowercase()
+                if (sc == "http" || sc == "https" || sc == "about" || sc == "blob" || sc == "data") return false
+                if (sc !in setOf("whatsapp", "tel", "mailto", "sms") &&
+                    com.sara.assistant.connectors.WebSessionChecker.isBlockedAppScheme(uStr)
+                ) {
+                    note("Native app redirect blocked — ULTRON Studio active")
+                    return true
+                }
+                // whatsapp:, tel:, mailto:, sms: jaise utility links se asli app khul jaye.
                 try {
-                    val i = if (sc == "intent") Intent.parseUri(r.url.toString(), Intent.URI_INTENT_SCHEME)
+                    val i = if (sc == "intent") Intent.parseUri(uStr, Intent.URI_INTENT_SCHEME)
                     else Intent(Intent.ACTION_VIEW, r.url)
                     i.addCategory(Intent.CATEGORY_BROWSABLE)
                     i.component = null
@@ -244,13 +251,31 @@ object WebAgent {
                 progress = 100
                 onProgress?.invoke(100)
                 if (url != null) onUrl?.invoke(url)
+                val u = url.orEmpty()
                 val email = Store.s("email").trim()
-                if (email.isNotEmpty() && (url ?: "").contains("accounts.google.com")) {
+                if (email.isNotEmpty() && u.contains("accounts.google.com")) {
                     // Sirf email bharta hai. Password kabhi save ya type nahi hota.
                     v.evaluateJavascript(
                         "(function(e){var i=document.querySelector('input[type=email],input#identifierId');" +
                             "if(i&&!i.value){i.focus();i.value=e;i.dispatchEvent(new Event('input',{bubbles:true}))}})(" +
                             JSONObject.quote(email) + ")", null)
+                }
+                val studioProvider = when {
+                    u.contains("studio.youtube.com", true) -> "youtube"
+                    u.contains("business.facebook.com", true) -> "facebook"
+                    u.contains("tiktokstudio", true) -> "tiktok"
+                    u.contains("instagram.com", true) && !u.contains("/accounts/login", true) -> "instagram"
+                    u.contains("myaccount.google.com", true) -> "google"
+                    else -> null
+                }
+                if (studioProvider != null && com.sara.assistant.connectors.WebSessionChecker.hasLiveCookies(studioProvider)) {
+                    com.sara.assistant.connectors.WebSessionChecker.setWebFlagged(studioProvider, true)
+                    v.evaluateJavascript(com.sara.assistant.connectors.WebSessionChecker.extractIdentityJs(studioProvider)) { res ->
+                        val clean = res?.trim('"')?.replace("\\\"", "\"")?.trim().orEmpty()
+                        if (clean.isNotBlank() && clean != "null") {
+                            com.sara.assistant.connectors.WebSessionChecker.saveAccountName(studioProvider, clean)
+                        }
+                    }
                 }
             }
 
@@ -365,14 +390,29 @@ object WebAgent {
 
     private fun host(u: String): String = try { Uri.parse(u).host ?: u } catch (_: Throwable) { u }
 
+    private fun applyUaForUrl(w: WebView, url: String) {
+        try {
+            val isStudio = url.contains("studio.youtube.com", true) ||
+                url.contains("business.facebook.com", true) ||
+                url.contains("tiktokstudio", true)
+            val targetUa = if (isStudio) com.sara.assistant.connectors.WebSessionChecker.studioUserAgent()
+            else com.sara.assistant.connectors.WebSessionChecker.userAgent()
+            if (w.settings.userAgentString != targetUa) w.settings.userAgentString = targetUa
+        } catch (_: Throwable) { }
+    }
+
     fun userLoad(raw: String) {
         val u = normalize(raw)
         note("Khol raha: " + host(u))
         main.post {
             loading = true
             val existing = web
-            if (existing != null) existing.loadUrl(u)
-            else onNeedWeb?.invoke(u)
+            if (existing != null) {
+                applyUaForUrl(existing, u)
+                existing.loadUrl(u)
+            } else {
+                onNeedWeb?.invoke(u)
+            }
         }
     }
 
@@ -393,10 +433,10 @@ object WebAgent {
 
     private fun waitLoad(ms: Long) {
         val end = System.currentTimeMillis() + ms
-        Thread.sleep(120)
-        while (loading && System.currentTimeMillis() < end) Thread.sleep(80)
+        Thread.sleep(60)
+        while (loading && System.currentTimeMillis() < end) Thread.sleep(50)
         loading = false
-        Thread.sleep(150)
+        Thread.sleep(70)
     }
 
     /** Injects a smooth SVG mouse arrow cursor, click ripple, and element highlight inside the browser page. */
@@ -423,7 +463,7 @@ object WebAgent {
 
     private fun loadAndWait(u: String) {
         loading = true
-        main.post { web?.loadUrl(u) }
+        main.post { web?.let { w -> applyUaForUrl(w, u); w.loadUrl(u) } }
         waitLoad(11000)
     }
 
@@ -564,7 +604,7 @@ object WebAgent {
         val sign = if (dir.equals("up", true)) "-" else ""
         js("(function(){$cursorHelperJs window.__airaMove(null,'scroll');window.scrollBy(0,${sign}Math.round(window.innerHeight*0.8))})()")
         note("Scroll $dir")
-        Thread.sleep(100)
+        Thread.sleep(40)
         return "scrolled $dir"
     }
 

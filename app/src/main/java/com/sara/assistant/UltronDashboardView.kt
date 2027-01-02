@@ -110,7 +110,8 @@ class UltronDashboardView(
         Hit(1290f, 26f, 1361f, 92f, "settings"),
         Hit(1366f, 26f, 1435f, 92f, "display"),
         Hit(1442f, 26f, 1512f, 92f, "profile"),
-        Hit(630f, 685f, 756f, 805f, "mic")
+        Hit(630f, 685f, 756f, 805f, "mic"),
+        Hit(14f, 600f, 321f, 757f, "diag")
     ) + navItems.mapIndexed { idx, item ->
         val top = 132f + idx * 63.5f
         Hit(18f, top, 316f, top + 55f, item.action)
@@ -146,6 +147,7 @@ class UltronDashboardView(
             drawBorders(canvas, t, u)
         }
         drawSidebar(canvas, t, u)
+        drawServerCard(canvas, t, u)
         drawAgentStatus(canvas, t, u)
         drawVoiceState(canvas, t, u, live)
         val nextMs = if (Brain.active || micPressed || WebAgent.busy()) 33L else 55L
@@ -356,6 +358,58 @@ class UltronDashboardView(
             }
             label.textAlign = Paint.Align.CENTER
         }
+    }
+
+    /** Replaces legacy bottom-left server badge with live ULTRON Server card (clickable -> Diagnostics). */
+    private fun drawServerCard(c: Canvas, t: Float, u: Float) {
+        tmp.set(sx(18f), sy(602f), sx(317f), sy(753f))
+        val pressed = pressedNav == "diag"
+        fill.color = if (pressed) 0xFF220A10.toInt() else 0xFF0A0608.toInt()
+        fill.alpha = 252
+        c.drawRoundRect(tmp, 18f * u, 18f * u, fill)
+        line.color = if (pressed) 0xFFFF4655.toInt() else 0xFF42151B.toInt()
+        line.alpha = 220
+        line.strokeWidth = 1.6f * u
+        c.drawRoundRect(tmp, 18f * u, 18f * u, line)
+
+        val hasAi = try { Llm.hasAnyKey() } catch (_: Throwable) { false }
+        val connectedStudios = try { com.sara.assistant.connectors.ConnectionsHub.connectedCount() } catch (_: Throwable) { 0 }
+        val livePulse = 0.55f + 0.45f * sin(t * 3.5f)
+        val dotColor = if (Brain.active) 0xFF38E66E.toInt() else if (hasAi) 0xFF4ADE80.toInt() else 0xFFFF4655.toInt()
+
+        // Top row: glowing dot + "ULTRON Server" + status pill
+        val dotX = tmp.left + 22f * u
+        val topY = tmp.top + 32f * u
+        fill.color = dotColor
+        fill.alpha = (160 + 95 * livePulse).toInt().coerceIn(0, 255)
+        c.drawCircle(dotX, topY, 5.5f * u, fill)
+
+        label.textAlign = Paint.Align.LEFT
+        label.color = Color.WHITE
+        label.alpha = 255
+        label.textSize = 20f * u
+        c.drawText("ULTRON Server", dotX + 14f * u, topY + 7f * u, label)
+
+        // Subtitle line 1: Engine & Core state
+        val engine = try { Llm.activeEngineSummary() } catch (_: Throwable) { "Ready" }
+        label.color = if (hasAi) 0xFF4ADE80.toInt() else 0xFFFF8A95.toInt()
+        label.textSize = 14.5f * u
+        val coreState = if (Brain.active) "AIRA Live • $engine" else if (hasAi) "ONLINE • $engine" else "OFFLINE • Setup AI Key"
+        c.drawText(coreState.take(28), tmp.left + 20f * u, tmp.top + 72f * u, label)
+
+        // Divider line
+        line.color = 0xFF2B1419.toInt()
+        line.alpha = 190
+        line.strokeWidth = 1.1f * u
+        c.drawLine(tmp.left + 16f * u, tmp.top + 92f * u, tmp.right - 16f * u, tmp.top + 92f * u, line)
+
+        // Bottom metrics row: Studios + Sentinel
+        val sentinelTxt = try { Sentinel.mode().shortLabel } catch (_: Throwable) { "Smart" }
+        label.color = 0xFFD2C8CC.toInt()
+        label.textSize = 14f * u
+        c.drawText("Studios: $connectedStudios/5  •  $sentinelTxt", tmp.left + 20f * u, tmp.top + 124f * u, label)
+
+        label.textAlign = Paint.Align.CENTER
     }
 
     private fun drawNavIcon(c: Canvas, icon: String, cx: Float, cy: Float, r: Float, color: Int, u: Float) {

@@ -81,7 +81,11 @@ object SettingsObsidian {
             route == "agent" ||
             route == "diag" ||
             route == "hub_ai" ||
-            route == "hub_workspace"
+            route == "hub_workspace" ||
+            route == "playground" ||
+            route == "promptstudio" ||
+            route == "appinspector" ||
+            route == "setupguides"
 
     private data class CardSpec(
         val icon: String,
@@ -226,6 +230,15 @@ object SettingsObsidian {
             SearchEntry("shield", "Sentinel Policy Gate", "Privacy & Security", Sentinel.statusSummary(), "set_priv", "sentinel approval deny mode read only strict sensitive write"),
             SearchEntry("shield", "Activity Log", "Privacy & Security", "${Privacy.entries().size} entries", "privlog", "activity log history"),
             SearchEntry("shield", "Permissions", "Privacy & Security", "Mic, camera, battery", "perms", "permissions battery mic camera notification"),
+            SearchEntry("brain", "AI Playground & Agent Builder", "AI & Voice", "Custom agents & direct test sandbox", "playground", "playground agent builder custom specialist sandbox"),
+            SearchEntry("sparkle", "Prompt Studio & Plugins", "AI & Voice", "Prompt templates & toggleable plugins", "promptstudio", "prompt studio plugins templates rules"),
+            SearchEntry("mic", "Hey AIRA Wake Word", "AI & Voice", "Hands-free offline wake phrase", "wakeword", "wake word hey aira ultron offline whisper voice"),
+            SearchEntry("sparkle", "Personality Pill Orb", "AI & Voice", "Avatar Presence, Pill/Orb/Circle, Mood & Speed", "personality", "personality pill orb circle mood voice speed avatar"),
+            SearchEntry("brain", "Memory & Response Style", "AI & Voice", "Long-term memory, style, language & storage", "ai_memory", "memory response style language storage facts"),
+            SearchEntry("shield", "AI Rules", "AI & Voice", "Ask before sending/deleting & active rules", "ai_rules", "ai rules safety sentinel limit ask before sending deleting"),
+            SearchEntry("search", "SK App Inspector", "Workspace", "Inspect installed packages, SDK & permissions", "appinspector", "sk app inspector package permissions apk"),
+            SearchEntry("play", "Setup Videos & Guides", "Workspace", "Interactive walkthroughs & tutorial videos", "setupguides", "setup video guide walkthrough tutorial help"),
+            SearchEntry("bolt", "Pill/Orb Bubble Overlay", "AI & Voice", "Floating shape, size & Cosmic accent", "quickhub", "pill orb circle bubble overlay floating"),
             SearchEntry("info", "About & Updates", "Updates", "$releaseLabel • $channelShort", "about", "about version update check channel beta stable github")
         )
 

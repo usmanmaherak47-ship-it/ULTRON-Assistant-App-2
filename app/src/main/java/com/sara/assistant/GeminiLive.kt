@@ -129,6 +129,12 @@ class GeminiLive(private val key: String, private val model: String, private val
         a.put(fn("run_routine", "Run a saved voice routine/macro (e.g. good morning, focus mode, night mode, normal mode)", "name:STRING"))
         a.put(fn("list_routines", "List available voice routines/macros"))
         a.put(fn("toggle_bubble", "Turn the floating quick-launch voice bubble on or off", "on:BOOLEAN"))
+        a.put(fn("connectors_status", "List all connected accounts & Studios (Google, YouTube Studio, Facebook Studio, Instagram, TikTok Studio) with channel/page names"))
+        a.put(fn("google_account_info", "Get connected Google account name and portal status"))
+        a.put(fn("youtube_channel_info", "Get connected YouTube channel name, status, and YouTube Studio URL"))
+        a.put(fn("facebook_page_info", "Get connected Facebook Page/Account name and Facebook Business Studio URL"))
+        a.put(fn("instagram_account_info", "Get connected Instagram username and portal URL"))
+        a.put(fn("tiktok_account_info", "Get connected TikTok username and TikTok Studio URL"))
         if (Store.b("msgread", false)) a.put(fn("read_notifications", "Read recent WhatsApp/SMS message notifications"))
         if (vision) a.put(fn("analyze_screen", "Take a screenshot so you can see and analyse the screen visually"))
         return a

@@ -20,6 +20,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import com.sara.assistant.brain2.*
+import com.sara.assistant.connectors.ConnectionStatus
+import com.sara.assistant.connectors.ConnectorManager
+import com.sara.assistant.connectors.WebSessionChecker
 import java.util.concurrent.TimeUnit
 
 object Brain : GeminiLive.Callback {
@@ -174,6 +177,21 @@ $gap"""
             "Connection toot gaya tha, isi baat ko jaari rakho (dobara hello mat bolo). Pichli baat:\n" +
                 msgs.takeLast(6).joinToString("\n") { (if (it.r == "u") "User: " else "Tum: ") + it.t }
         else ""
+        val studioSummary = try {
+            val statuses = ConnectorManager.allStatuses().take(5)
+            val lines = statuses.joinToString("\n") { acc ->
+                val savedName = acc.accountName.ifBlank { WebSessionChecker.savedAccountName(acc.provider.name.lowercase()) }
+                val stLabel = if (acc.status == ConnectionStatus.CONNECTED) "CONNECTED" else acc.status.label
+                val urlHint = WebSessionChecker.studioUrl(acc.provider.name.lowercase())
+                "- ${acc.provider.label}: $stLabel" +
+                    (if (savedName.isNotBlank()) " (Account/Channel: $savedName)" else "") +
+                    " | Studio URL: $urlHint"
+            }
+            "== CONNECTED STUDIOS & ACCOUNTS (100% Free In-App Web Portals) ==\n" +
+                "$lines\n" +
+                "STUDIO RULE: YouTube, Facebook, Instagram ya TikTok manage karne, channel ka naam/stats dekhne, ya post check karne ke liye kabhi phone ki native mobile app (open_app) mat kholo — HAMESHA ULTRON ke apne browser mein Studio URL (https://studio.youtube.com/, https://business.facebook.com/, https://www.tiktok.com/tiktokstudio, https://www.instagram.com/) browser_open + browser_read + browser_click se chalao. Pehle connectors_status / youtube_channel_info / facebook_page_info / instagram_account_info / tiktok_account_info se saved naam check karo."
+        } catch (_: Throwable) { "" }
+        val pluginsText = try { ProStudioStore.activePluginsPrompt() } catch (_: Throwable) { "" }
         return """Tum ${if (companion) "AIRA" else Store.s("name", "ULTRON")} ho, ${Store.s("user", "user")} ki $rel aur phone assistant. Abhi ka waqt: $now.
 Reply language: ${Store.s("lang", "Urdu")}. Reply style: ${Store.s("style", "Short")}.
 AWAAZ: tum ek jawan, narm aur zinda ladki ki awaaz mein ho. Apne liye female grammar use karo (kar rahi hoon, dekh rahi hoon, gayi). Awaaz aur alfaaz mein jazbaat dikhao: ${emotionLine()}. Roboti ya bhaari lehja nahi.
@@ -220,7 +238,9 @@ $compactBrainCtx
 ${if (facts.isNotBlank()) "Additional saved facts:\n$facts\n" else ""}Pichli baat-cheet ke khulase:
 $past
 ${Mind.context()}
-${BlockAiVoice.rulesPrompt()}"""
+${BlockAiVoice.rulesPrompt()}
+$pluginsText
+$studioSummary"""
     }
 
     /** null = ok, warna error message */
@@ -229,6 +249,7 @@ ${BlockAiVoice.rulesPrompt()}"""
         val key = Store.s("key").trim()
         if (key.isEmpty()) return "Pehle Settings mein Gemini API key daalo"
         if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return "Mic permission do"
+        WakeWordEngine.pauseForVoice()
         if (mic) micWanted = true
         if (gl != null) { if (mic && ready) startRec(); return null }
         Privacy.log("mic", "voice session shuru")
@@ -296,7 +317,10 @@ ${BlockAiVoice.rulesPrompt()}"""
         micWanted = false
         pending = null
         try { Store.put("lastEnd", System.currentTimeMillis().toString()) } catch (_: Exception) { }
-        if (::app.isInitialized) try { app.stopService(Intent(app, SaraService::class.java)) } catch (_: Exception) { }
+        if (::app.isInitialized) {
+            try { app.stopService(Intent(app, SaraService::class.java)) } catch (_: Exception) { }
+            try { WakeWordEngine.resumeIfEnabled(app) } catch (_: Throwable) { }
+        }
         main.post { ui?.state() }
     }
 
@@ -426,7 +450,8 @@ ${langRule()}
 Mobile ke liye natural, saaf aur madadgar jawab do; munasib ho to apni raay ya mashwara bhi do. Apne aap ko AI hi batao.
 Is text mode mein Android control tools nahi hain. Kisi app ko open, tap, scroll, type ya message send karne ka dawa mat karo; aise kaam ke liye user ko ULTRON ke Agent ya Gemini Live mode par switch karne ko kaho.
 Relevant memory:
-$facts"""
+$facts
+${try { ProStudioStore.activePluginsPrompt() } catch (_: Throwable) { "" }}"""
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", system))
         history.forEach { m ->

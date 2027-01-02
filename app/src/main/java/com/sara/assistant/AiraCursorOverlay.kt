@@ -128,7 +128,7 @@ class AiraCursorOverlay(private val ctx: Context) {
             val sx = cx
             val sy = cy
             moveAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 140L
+                duration = 90L
                 interpolator = DecelerateInterpolator()
                 addUpdateListener { a ->
                     val f = a.animatedValue as Float
@@ -146,7 +146,7 @@ class AiraCursorOverlay(private val ctx: Context) {
             cx = x1; cy = y1
             moveAnim?.cancel()
             moveAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 220L
+                duration = 120L
                 interpolator = DecelerateInterpolator()
                 addUpdateListener { a ->
                     val f = a.animatedValue as Float

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
@@ -15,11 +16,18 @@ import android.view.View
 import android.view.WindowManager
 import kotlin.math.abs
 
-/** Draggable Floating Quick Bubble: kisi bhi app ke upar ek tap se ULTRON voice session kholne ke liye. */
+/**
+ * Draggable Floating Quick Orb / Pill Capsule: kisi bhi app ke upar ek tap se
+ * ULTRON / AIRA voice session kholne ke liye, with live Pill vs Orb shape, size & color customization.
+ */
 class FloatingBubbleService : Service() {
     companion object {
         const val EXTRA_START_VOICE = "ultron_start_voice"
         @Volatile var running = false
+
+        fun shape(): String = try { Store.s("bubble_shape", "orb").ifBlank { "orb" } } catch (_: Throwable) { "orb" }
+        fun sizeLabel(): String = try { Store.s("bubble_size", "Medium").ifBlank { "Medium" } } catch (_: Throwable) { "Medium" }
+        fun accentTheme(): String = try { Store.s("bubble_theme", "Crimson").ifBlank { "Crimson" } } catch (_: Throwable) { "Crimson" }
 
         fun start(ctx: Context): String {
             if (!Settings.canDrawOverlays(ctx)) {
@@ -27,7 +35,7 @@ class FloatingBubbleService : Service() {
             }
             return try {
                 ctx.startService(Intent(ctx, FloatingBubbleService::class.java))
-                "Floating Quick Bubble ON ho gaya!"
+                "Floating ${if (shape() == "pill") "Pill" else "Orb"} ON ho gaya!"
             } catch (e: Throwable) {
                 "Bubble start nahi hua: ${e.message}"
             }
@@ -35,6 +43,13 @@ class FloatingBubbleService : Service() {
 
         fun stop(ctx: Context) {
             try { ctx.stopService(Intent(ctx, FloatingBubbleService::class.java)) } catch (_: Throwable) { }
+        }
+
+        /** Re-applies shape, size, or theme immediately when running. */
+        fun refreshIfRunning(ctx: Context) {
+            if (!running) return
+            stop(ctx)
+            start(ctx)
         }
     }
 
@@ -51,11 +66,20 @@ class FloatingBubbleService : Service() {
             return
         }
         val d = resources.displayMetrics.density
-        val size = (54f * d).toInt()
+        val currentShape = shape()
+        val isPill = currentShape == "pill"
+        val isCircle = currentShape == "circle"
+        val baseDp = when (sizeLabel()) {
+            "Compact" -> 46f
+            "Large" -> 64f
+            else -> 54f
+        }
+        val wPx = ((if (isPill) baseDp * 2.35f else baseDp) * d).toInt()
+        val hPx = (baseDp * d).toInt()
         val windowManager = getSystemService(WINDOW_SERVICE) as? WindowManager ?: run { stopSelf(); return }
         wm = windowManager
         val params = WindowManager.LayoutParams(
-            size, size,
+            wPx, hPx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
@@ -65,7 +89,7 @@ class FloatingBubbleService : Service() {
             y = (220 * d).toInt()
         }
 
-        val view = OrbView(this)
+        val view = OrbOrPillView(this, isPill, isCircle)
         var startX = 0
         var startY = 0
         var touchX = 0f
@@ -123,28 +147,78 @@ class FloatingBubbleService : Service() {
         super.onDestroy()
     }
 
-    private class OrbView(ctx: Context) : View(ctx) {
+    private class OrbOrPillView(
+        ctx: Context,
+        private val isPill: Boolean,
+        private val isCircle: Boolean
+    ) : View(ctx) {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
         private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             color = 0xFFFFFFFF.toInt()
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
+        private val rect = RectF()
 
         override fun onDraw(c: Canvas) {
-            val cx = width / 2f
-            val cy = height / 2f
-            val r = minOf(width, height) / 2f - 4f
-            if (r <= 2f) return
             val active = Brain.active
-            fill.color = if (active) 0xEE065F46.toInt() else 0xEE2B0308.toInt()
-            c.drawCircle(cx, cy, r, fill)
-            stroke.strokeWidth = r * 0.14f
-            stroke.color = if (active) 0xFF34D399.toInt() else 0xFFFF1E2D.toInt()
-            c.drawCircle(cx, cy, r - stroke.strokeWidth / 2f, stroke)
-            txt.textSize = r * 0.86f
-            c.drawText("U", cx, cy + txt.textSize * 0.34f, txt)
+            val theme = accentTheme()
+            val (idleBg, idleStroke) = when (theme) {
+                "Emerald" -> 0xEE04281E.toInt() to 0xFF10B981.toInt()
+                "Obsidian" -> 0xEE121218.toInt() to 0xFF9CA3AF.toInt()
+                "Cosmic" -> 0xEE071E48.toInt() to 0xFF4BA8FF.toInt()
+                else -> 0xEE2B0308.toInt() to 0xFFFF1E2D.toInt()
+            }
+            val bgColor = if (active) 0xEE065F46.toInt() else idleBg
+            val strokeColor = if (active) 0xFF34D399.toInt() else idleStroke
+
+            if (isPill) {
+                val pad = 4f
+                rect.set(pad, pad, width - pad, height - pad)
+                val rad = rect.height() / 2f
+                if (rad <= 2f) return
+                fill.color = bgColor
+                c.drawRoundRect(rect, rad, rad, fill)
+                stroke.strokeWidth = maxOf(2.5f, rect.height() * 0.08f)
+                stroke.color = strokeColor
+                c.drawRoundRect(rect, rad, rad, stroke)
+
+                dot.color = if (active) 0xFF34D399.toInt() else strokeColor
+                c.drawCircle(rect.left + rad * 0.78f, rect.centerY(), rad * 0.22f, dot)
+
+                txt.textAlign = Paint.Align.LEFT
+                txt.textSize = rect.height() * 0.34f
+                val label = if (active) "AIRA • LIVE" else "ULTRON • MIC"
+                c.drawText(label, rect.left + rad * 1.18f, rect.centerY() + txt.textSize * 0.35f, txt)
+                txt.textAlign = Paint.Align.CENTER
+            } else if (isCircle) {
+                val cx = width / 2f
+                val cy = height / 2f
+                val r = minOf(width, height) / 2f - 4f
+                if (r <= 2f) return
+                fill.color = 0x55081A38
+                c.drawCircle(cx, cy, r, fill)
+                stroke.strokeWidth = r * 0.18f
+                stroke.color = strokeColor
+                c.drawCircle(cx, cy, r - stroke.strokeWidth / 2f, stroke)
+                stroke.strokeWidth = r * 0.06f
+                stroke.color = 0xAAFFFFFF.toInt()
+                c.drawCircle(cx, cy, r * 0.62f, stroke)
+            } else {
+                val cx = width / 2f
+                val cy = height / 2f
+                val r = minOf(width, height) / 2f - 4f
+                if (r <= 2f) return
+                fill.color = bgColor
+                c.drawCircle(cx, cy, r, fill)
+                stroke.strokeWidth = r * 0.14f
+                stroke.color = strokeColor
+                c.drawCircle(cx, cy, r - stroke.strokeWidth / 2f, stroke)
+                txt.textSize = r * 0.86f
+                c.drawText(if (active) "●" else "U", cx, cy + txt.textSize * 0.34f, txt)
+            }
             if (active) postInvalidateDelayed(500L)
         }
     }

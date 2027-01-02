@@ -23,7 +23,7 @@ import java.util.TimeZone
 
 object Actions {
     private const val NOSVC = "Accessibility OFF hai. Settings > Permissions se ULTRON ko ON karo."
-    private fun settle() = Thread.sleep(700)
+    private fun settle() = Thread.sleep(80)
     private val journaled = setOf("open_app", "whatsapp_message", "whatsapp_reply", "ask_ai_app", "open_url", "web_search",
         "install_app", "make_image", "run_task", "browser_open", "browser_search", "create_website", "update_website", "patch_website", "create_app", "build_apk", "build_project", "improve_project")
 
@@ -312,7 +312,7 @@ object Actions {
     private fun typeIt(svc: SaraAccessibilityService, t: String, replace: Boolean, submit: Boolean): String {
         if (!svc.typeText(t, replace)) return "input field nahi mila. Pehle field par click_text ya click_index karo, ya read_screen se field dhoondo"
         if (!submit) return "typed"
-        Thread.sleep(400)
+        Thread.sleep(120)
         return if (svc.submit()) "typed aur enter/send ho gaya" else "typed, par send button nahi mila"
     }
 
@@ -372,21 +372,19 @@ object Actions {
     }
 
     // ---------------- click verification ----------------
-    /** Click karo aur DEKHO ke screen sach mein badli. Jhoota "ho gaya" nahi. */
+    /** Click karo aur jaldi DEKHO ke screen sach mein badli (~1s andar fast check). */
     private fun verified(svc: SaraAccessibilityService, what: String, attempt: (Boolean) -> Boolean): String {
         svc.lastClickNote = ""
         svc.lastClickPath = ""
-        val before = svc.snap()
+        val sigBefore = svc.accSig()
         var ok = attempt(false)
         if (!ok) return "$what NAHI hua: ${svc.lastClickNote.ifEmpty { "item nahi mila ya click nahi laga" }}. User ko 'ho gaya' mat kaho; read_screen karke dobara dekho."
-        Thread.sleep(1000)
-        var after = svc.snap()
-        if (svc.changed(before, after)) return "$what kiya, screen badal gayi (kaam hua). Ab read_screen se agla qadam dekho."
+        Thread.sleep(140)
+        if (svc.accSig() != sigBefore) return "$what kiya, screen badal gayi (kaam hua). Ab read_screen se agla qadam dekho."
         if (svc.lastClickPath == "action") {
             ok = attempt(true)
-            Thread.sleep(1000)
-            after = svc.snap()
-            if (ok && svc.changed(before, after)) return "$what kiya (asli ungli-tap se), screen badal gayi."
+            Thread.sleep(180)
+            if (ok && svc.accSig() != sigBefore) return "$what kiya (asli ungli-tap se), screen badal gayi."
         }
         return "WARNING: $what bheja par screen NAHI badli, shayad click nahi laga. User ko 'ho gaya' mat kaho. analyze_screen karo ya click_visual(description) try karo, ya doosra text/button chuno."
     }
@@ -395,14 +393,13 @@ object Actions {
         val (f, err) = Vision.locate(svc, desc)
         if (f == null) return err
         svc.lastClickNote = ""
-        val before = svc.snap()
+        val sigBefore = svc.accSig()
         if (!svc.tapPx(f.x, f.y)) return "tap nahi chala: ${svc.lastClickNote.ifEmpty { "gesture fail" }}"
-        Thread.sleep(1000)
-        val after = svc.snap()
+        Thread.sleep(220)
         val rs = svc.realSize()
         val pos = "(${(f.x / rs.x * 100).toInt()}%, ${(f.y / rs.y * 100).toInt()}%)"
-        return if (svc.changed(before, after)) "'${f.label}' par tap kiya $pos, screen badal gayi."
-        else "WARNING: '${f.label}' par tap kiya $pos par screen NAHI badli. User ko 'ho gaya' mat kaho; dobara dekho."
+        return if (svc.accSig() != sigBefore) "'${f.label}' par tap kiya $pos, screen badal gayi."
+        else "WARNING: '${f.label}' par tap kiya $pos par screen text tree mein change nahi dikha. Agar custom UI/video hai to analyze_screen se verify karo."
     }
 
     // ---------------- websites / apps ----------------

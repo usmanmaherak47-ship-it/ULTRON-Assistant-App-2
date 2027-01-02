@@ -27,11 +27,7 @@ object BlockAiVoice {
             .filter { it.isNotEmpty() }
 
     /** Injected into Brain.kt system prompt when non-empty. */
-    fun rulesPrompt(): String {
-        val rules = rulesList()
-        if (rules.isEmpty()) return ""
-        return "USER AI RULES (always follow):\n" + rules.joinToString("\n") { "- $it" }
-    }
+    fun rulesPrompt(): String = AiVoiceStore.activeRulesPrompt(rulesList())
 
     fun build(
         ctx: Context,
@@ -44,6 +40,10 @@ object BlockAiVoice {
         val memoryOn = Store.b("memory", true)
         val companionOn = Store.b("companion", true)
         val bubbleOn = FloatingBubbleService.running
+        val wakeOn = WakeWordEngine.isEnabled()
+        val bubbleShape = FloatingBubbleService.shape().replaceFirstChar { it.uppercase() }
+        val agentsCount = try { ProStudioStore.loadAgents().size } catch (_: Throwable) { 3 }
+        val pluginsOn = try { ProStudioStore.loadPlugins().count { it.enabled } } catch (_: Throwable) { 2 }
         val emotion = Store.s("emotion", "Warm")
         val voice = Store.s("voice", "Aoede")
         val lang = Store.s("lang", "Urdu")
@@ -59,10 +59,26 @@ object BlockAiVoice {
             ),
             SidebarHub.BlockItem(
                 icon = "bolt",
-                title = "Quick Mic Bubble & Wake",
-                sub = if (bubbleOn) "Floating bubble active on screen" else "Overlay mic button (offline wake model optional)",
-                badge = if (bubbleOn) "ON" else "OFF",
+                title = "Pill/Orb Bubble & Wake Word",
+                sub = "$bubbleShape • Wake: ${if (wakeOn) "\"${WakeWordEngine.wakePhrase()}\"" else "OFF"} • Bubble ${if (bubbleOn) "ON" else "OFF"}",
+                badge = if (bubbleOn || wakeOn) "ON" else "SETUP",
                 onClick = { onNavigate("quickhub") }
+            ),
+            SidebarHub.BlockItem(
+                icon = "brain",
+                title = "AI Playground & Agents",
+                sub = "Build custom AI agents & test prompts • $agentsCount profiles",
+                badge = "$agentsCount",
+                dotColor = SettingsObsidian.DOT_ACTIVE,
+                onClick = { onNavigate("playground") }
+            ),
+            SidebarHub.BlockItem(
+                icon = "sparkle",
+                title = "Prompt Studio & Plugins",
+                sub = "$pluginsOn active plugin(s) • Reusable templates",
+                badge = "$pluginsOn ON",
+                dotColor = SettingsObsidian.DOT_ACTIVE,
+                onClick = { onNavigate("promptstudio") }
             ),
             SidebarHub.BlockItem(
                 icon = "user",
@@ -91,7 +107,7 @@ object BlockAiVoice {
                 sub = run {
                     val all = try { ConnectorManager.allStatuses() } catch (_: Throwable) { emptyList() }
                     val ok = all.count { it.status == ConnectionStatus.CONNECTED }
-                    "All connectors in one hub • $ok/${all.size} active"
+                    "Free Studio Web Portals • $ok/${all.size} active"
                 },
                 dotColor = SettingsObsidian.DOT_ACTIVE,
                 onClick = { onNavigate("connections") }

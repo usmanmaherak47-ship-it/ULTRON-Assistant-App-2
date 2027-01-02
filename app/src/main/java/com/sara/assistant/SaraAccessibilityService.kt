@@ -57,12 +57,12 @@ class SaraAccessibilityService : AccessibilityService() {
 
     fun home() { performGlobalAction(GLOBAL_ACTION_HOME) }
 
-    /** Active window ka root. Kabhi kabhi thodi der null rehta hai, isliye dobara try. */
+    /** Active window ka root. Kabhi kabhi thodi der null rehta hai, isliye jaldi dobara try. */
     private fun root(): AccessibilityNodeInfo? {
-        for (i in 0 until 5) {
+        for (i in 0 until 4) {
             val r = rootInActiveWindow
             if (r != null) return r
-            try { Thread.sleep(100) } catch (e: Exception) { }
+            try { Thread.sleep(25) } catch (_: Exception) { }
         }
         return null
     }
@@ -341,13 +341,13 @@ class SaraAccessibilityService : AccessibilityService() {
         val sent = dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, ms)).build(), if (onMain) null else cb, null)
         if (!sent) return false
         if (onMain) return true
-        latch.await(ms + 1500L, TimeUnit.MILLISECONDS)
+        latch.await(ms + 600L, TimeUnit.MILLISECONDS)
         return completed
     }
 
     fun tapPx(x: Float, y: Float): Boolean {
         cursor?.showClick(x, y, typing = false)
-        return gesture(Path().apply { moveTo(x, y) }, 70)
+        return gesture(Path().apply { moveTo(x, y) }, 45)
     }
 
     fun tap(xp: Float, yp: Float): Boolean {
@@ -397,6 +397,8 @@ class SaraAccessibilityService : AccessibilityService() {
         return res[0]
     }
 
+    fun accSigSnap(): Snap = Snap(accSig(), null)
+
     fun snap(): Snap = Snap(accSig(), thumb())
 
     fun changed(a: Snap, b: Snap): Boolean {
@@ -424,7 +426,7 @@ class SaraAccessibilityService : AccessibilityService() {
             "right" -> { p.moveTo(w * 0.2f, h / 2f); p.lineTo(w * 0.8f, h / 2f); cursor?.showSwipe(w * 0.2f, h / 2f, w * 0.8f, h / 2f) }
             else -> return false
         }
-        return gesture(p, 220)
+        return gesture(p, 120)
     }
 
     /** direction = jis taraf ka content dekhna hai (down = neeche ka content) */
@@ -501,9 +503,14 @@ class SaraAccessibilityService : AccessibilityService() {
     // ---- screenshot -> Gemini Live ----
     fun screenshot(done: (String) -> Unit) {
         Privacy.log("analyze_screen", activePkg())
-        screenshotBytes(900, 70) { b ->
-            if (b != null) { Brain.gl?.sendImage(b); done("screenshot bhej diya, ab usse dekhkar batao") }
-            else done(readScreen())
+        val textSummary = try { readScreen().take(1200) } catch (_: Throwable) { "" }
+        screenshotBytes(640, 55) { b ->
+            if (b != null) {
+                Brain.gl?.sendImage(b)
+                done(if (textSummary.isNotBlank()) "screenshot bhej diya. Screen text:\n$textSummary" else "screenshot bhej diya, ab usse dekhkar batao")
+            } else {
+                done(textSummary.ifBlank { readScreen() })
+            }
         }
     }
 }

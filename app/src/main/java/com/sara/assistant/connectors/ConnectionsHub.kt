@@ -19,6 +19,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -26,35 +27,109 @@ import android.widget.TextView
 import android.widget.Toast
 import com.sara.assistant.SettingsObsidian
 import com.sara.assistant.Store
+import com.sara.assistant.WebAgent
 import com.sara.assistant.cloud.CloudAuthManager
-import com.sara.assistant.cloud.CloudBackendConfig
-import com.sara.assistant.security.SecurityUtils
 
 /**
- * Pure JVM-testable verifier for direct in-app browser login sessions.
+ * Pure JVM-testable verifier for direct in-app browser & Creator Studio login sessions.
  * Uses the same WebView CookieManager shared with ULTRON's Browser Agent (WebAgent),
- * so connecting any service is 100% free with zero credit card or external server required.
+ * so connecting Google, YouTube Studio, Facebook Studio, Instagram, and TikTok Studio
+ * is 100% free with zero credit card or external server required.
  */
 object WebSessionChecker {
     private const val CLEAN_MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
+    private const val CLEAN_STUDIO_UA =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    private val BLOCKED_EXTERNAL_SCHEMES = setOf(
+        "intent", "fb", "fbapi", "fbauth", "fbauth2", "fbshareextension",
+        "instagram", "youtube", "vnd.youtube", "tiktok", "snssdk1233", "snssdk1180",
+        "musically", "market"
+    )
+
     fun loginUrl(providerKey: String): String = when (providerKey.lowercase()) {
         "google" -> "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmyaccount.google.com%2F"
-        "youtube" -> "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com%2F"
-        "facebook" -> "https://m.facebook.com/login.php"
+        "youtube" -> "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fstudio.youtube.com%2F"
+        "facebook" -> "https://m.facebook.com/login.php?next=https%3A%2F%2Fbusiness.facebook.com%2F"
         "instagram" -> "https://www.instagram.com/accounts/login/"
-        "tiktok" -> "https://www.tiktok.com/login"
+        "tiktok" -> "https://www.tiktok.com/login?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Ftiktokstudio"
+        else -> "https://www.google.com/"
+    }
+
+    /** Creator / Business Studio URL managed inside ULTRON's in-app Browser. */
+    fun studioUrl(providerKey: String): String = when (providerKey.lowercase()) {
+        "google" -> "https://myaccount.google.com/"
+        "youtube" -> "https://studio.youtube.com/"
+        "facebook" -> "https://business.facebook.com/"
+        "instagram" -> "https://www.instagram.com/"
+        "tiktok" -> "https://www.tiktok.com/tiktokstudio"
         else -> "https://www.google.com/"
     }
 
     fun cookieUrls(providerKey: String): List<String> = when (providerKey.lowercase()) {
         "google" -> listOf("https://accounts.google.com", "https://myaccount.google.com", "https://www.google.com")
-        "youtube" -> listOf("https://m.youtube.com", "https://www.youtube.com", "https://accounts.google.com")
-        "facebook" -> listOf("https://m.facebook.com", "https://www.facebook.com")
+        "youtube" -> listOf("https://studio.youtube.com", "https://m.youtube.com", "https://www.youtube.com", "https://accounts.google.com")
+        "facebook" -> listOf("https://business.facebook.com", "https://m.facebook.com", "https://www.facebook.com")
         "instagram" -> listOf("https://www.instagram.com")
-        "tiktok" -> listOf("https://www.tiktok.com", "https://m.tiktok.com")
+        "tiktok" -> listOf("https://www.tiktok.com", "https://www.tiktok.com/tiktokstudio", "https://m.tiktok.com")
         else -> emptyList()
+    }
+
+    /** Prevents external social apps (Facebook/YouTube/Instagram/TikTok) from hijacking in-app Studio flows. */
+    fun isBlockedAppScheme(uriString: String?): Boolean {
+        if (uriString.isNullOrBlank()) return false
+        val raw = uriString.trim().lowercase()
+        val colon = raw.indexOf(':')
+        if (colon <= 0) return false
+        val scheme = raw.substring(0, colon)
+        if (scheme == "http" || scheme == "https" || scheme == "about" || scheme == "blob" || scheme == "data") return false
+        if (scheme in BLOCKED_EXTERNAL_SCHEMES || scheme.startsWith("snssdk")) return true
+        return true
+    }
+
+    /** Pref key storing the user-visible channel/page/username for each provider. */
+    fun accountPrefKey(providerKey: String): String = when (providerKey.lowercase()) {
+        "google" -> "google_account_name"
+        "youtube" -> "yt_channel_name"
+        "facebook" -> "fb_selected_page_name"
+        "instagram" -> "ig_username"
+        "tiktok" -> "tiktok_username"
+        else -> "web_acc_${providerKey.lowercase()}"
+    }
+
+    fun savedAccountName(providerKey: String): String = try {
+        val primary = Store.s(accountPrefKey(providerKey)).trim()
+        if (primary.isNotBlank()) primary
+        else if (providerKey.equals("google", true)) Store.s("google_account_email").trim()
+        else ""
+    } catch (_: Throwable) { "" }
+
+    fun saveAccountName(providerKey: String, accountName: String) {
+        val clean = sanitizeExtractedName(providerKey, accountName)
+        if (clean.isBlank()) return
+        try { Store.put(accountPrefKey(providerKey), clean) } catch (_: Throwable) { }
+    }
+
+    /** Strips boilerplate Studio page suffixes from extracted titles/headings. */
+    fun sanitizeExtractedName(providerKey: String, raw: String): String {
+        var s = raw.replace(Regex("[\\r\\n]+"), " ").replace(Regex("\\s+"), " ").trim()
+        if (s.isBlank()) return ""
+        val ignoreSet = setOf(
+            "youtube studio", "studio", "youtube", "sign in", "log in", "login",
+            "facebook", "meta business suite", "instagram", "tiktok", "tiktok studio",
+            "google account", "accounts"
+        )
+        if (s.lowercase() in ignoreSet) return ""
+        s = when (providerKey.lowercase()) {
+            "youtube" -> s.removeSuffix(" - YouTube Studio").removeSuffix(" - YouTube").trim()
+            "facebook" -> s.removeSuffix(" - Meta Business Suite").removeSuffix(" | Facebook").trim()
+            "instagram" -> s.removeSuffix(" • Instagram photos and videos").removeSuffix(" - Instagram").trim()
+            "tiktok" -> s.removeSuffix(" | TikTok").removeSuffix(" - TikTok Studio").trim()
+            else -> s
+        }
+        return if (s.lowercase() in ignoreSet) "" else s.take(90)
     }
 
     private fun parseCookies(rawCookieHeader: String?): Map<String, String> {
@@ -81,15 +156,19 @@ object WebSessionChecker {
                 val uid = c["c_user"]
                 !uid.isNullOrBlank() && uid != "0" && !c["xs"].isNullOrBlank()
             }
-            "instagram" -> !c["sessionid"].isNullOrBlank() && !c["ds_user_id"].isNullOrBlank()
+            "instagram" -> !c["sessionid"].isNullOrBlank() ||
+                (!c["ds_user_id"].isNullOrBlank() && !c["rur"].isNullOrBlank() && !c["csrftoken"].isNullOrBlank())
             "tiktok" -> !c["sessionid"].isNullOrBlank() ||
                 !c["sid_tt"].isNullOrBlank() ||
                 !c["uid_tt"].isNullOrBlank() ||
-                !c["sessionid_ss"].isNullOrBlank()
+                !c["sessionid_ss"].isNullOrBlank() ||
+                !c["sid_guard"].isNullOrBlank() ||
+                !c["cmpl_token"].isNullOrBlank()
             "google", "youtube" -> !c["SID"].isNullOrBlank() ||
                 !c["SAPISID"].isNullOrBlank() ||
                 !c["__Secure-1PSID"].isNullOrBlank() ||
-                !c["__Secure-3PSID"].isNullOrBlank()
+                !c["__Secure-3PSID"].isNullOrBlank() ||
+                !c["LOGIN_INFO"].isNullOrBlank()
             else -> false
         }
     }
@@ -115,18 +194,22 @@ object WebSessionChecker {
         }
     }
 
-    fun isWebConnected(providerKey: String): Boolean =
-        isWebFlagged(providerKey) && hasLiveCookies(providerKey)
+    fun isWebConnected(providerKey: String): Boolean {
+        if (!isWebFlagged(providerKey)) return false
+        // Either live WebView cookies exist OR user saved verified account identity from Studio
+        return hasLiveCookies(providerKey) || savedAccountName(providerKey).isNotBlank()
+    }
 
     fun clearWebSession(providerKey: String) {
         setWebFlagged(providerKey, false)
+        try { Store.put(accountPrefKey(providerKey), "") } catch (_: Throwable) { }
         try {
             val cm = CookieManager.getInstance() ?: return
             val expireKeys = when (providerKey.lowercase()) {
                 "facebook" -> listOf("c_user", "xs", "fr", "sb")
                 "instagram" -> listOf("sessionid", "ds_user_id", "csrftoken")
-                "tiktok" -> listOf("sessionid", "sid_tt", "uid_tt", "sessionid_ss")
-                "google", "youtube" -> listOf("SID", "SAPISID", "__Secure-1PSID", "__Secure-3PSID", "HSID", "SSID")
+                "tiktok" -> listOf("sessionid", "sid_tt", "uid_tt", "sessionid_ss", "sid_guard", "cmpl_token")
+                "google", "youtube" -> listOf("SID", "SAPISID", "__Secure-1PSID", "__Secure-3PSID", "HSID", "SSID", "LOGIN_INFO")
                 else -> emptyList()
             }
             for (u in cookieUrls(providerKey)) {
@@ -139,30 +222,75 @@ object WebSessionChecker {
     }
 
     fun userAgent(): String = CLEAN_MOBILE_UA
+    fun studioUserAgent(): String = CLEAN_STUDIO_UA
+
+    /** Builds safe JS snippet to scrape channel/page/username on Studio/Account pages. */
+    fun extractIdentityJs(providerKey: String): String = when (providerKey.lowercase()) {
+        "youtube" -> """
+            (function(){try{
+              var c=document.querySelector('#channel-title, ytcp-entity-name, .channel-name, #entity-name, yt-formatted-string#text.ytd-channel-name');
+              var t=(c&&c.innerText)||'';
+              if(!t&&document.title&&document.title.indexOf('YouTube Studio')>=0){
+                var m=document.title.split(' - ');if(m.length>1)t=m[0];
+              }
+              var h=document.querySelector('a[href*="/@"], #channel-handle');
+              var handle=(h&&h.innerText)||'';
+              return (t||handle||'').trim();
+            }catch(e){return ''}})()
+        """.trimIndent()
+        "facebook" -> """
+            (function(){try{
+              var c=document.querySelector('[aria-label*="Account switcher"] span, [data-testid="page_name"], h1, [role="banner"] a[aria-label]');
+              return ((c&&(c.innerText||c.getAttribute('aria-label')))||document.title||'').trim();
+            }catch(e){return ''}})()
+        """.trimIndent()
+        "instagram" -> """
+            (function(){try{
+              var m=document.querySelector('a[href^="/"][role="link"] span, header h2, meta[property="og:title"]');
+              var t=m?(m.content||m.innerText||''):'';
+              if(!t){var u=location.pathname.replace(/\//g,'');if(u&&u!=='accounts'&&u!=='explore')t='@'+u;}
+              return t.trim();
+            }catch(e){return ''}})()
+        """.trimIndent()
+        "tiktok" -> """
+            (function(){try{
+              var c=document.querySelector('[data-e2e="profile-icon"], [class*="UserName"], [class*="nickname"], [data-tt="Header_username"]');
+              var t=(c&&c.innerText)||'';
+              return t.trim();
+            }catch(e){return ''}})()
+        """.trimIndent()
+        else -> """
+            (function(){try{
+              var c=document.querySelector('[data-email], .gb_d, h1');
+              return ((c&&(c.getAttribute('data-email')||c.innerText))||'').trim();
+            }catch(e){return ''}})()
+        """.trimIndent()
+    }
 }
 
 /**
- * Clean, minimal Connectors screen (Muse/Manus style).
- * Shows ONLY the connector list with one Connect / Disconnect button per service.
- * Free 1-tap built-in Browser login works immediately with zero credit card or paid server,
- * and seamlessly uses Cloud OAuth if configured.
+ * Clean, minimal Connectors screen (Muse/Manus style: "Connected to ULTRON").
+ * Every service signs in directly inside ULTRON's built-in Studio Web Portal (100% free,
+ * zero external native app launches), extracts channel/account identity, and exposes
+ * 1-tap Open Studio inside ULTRON Browser.
  */
 object ConnectionsHub {
 
     private data class ConnectorEntry(
         val key: String,
         val title: String,
+        val studioLabel: String,
         val accentHex: Int,
         val glyph: String,
         val provider: ConnectorProvider
     )
 
     private val entries = listOf(
-        ConnectorEntry("google", "Google", 0xFF4285F4.toInt(), "G", ConnectorProvider.GOOGLE),
-        ConnectorEntry("youtube", "YouTube", 0xFFFF0033.toInt(), "▶", ConnectorProvider.YOUTUBE),
-        ConnectorEntry("facebook", "Facebook", 0xFF1877F2.toInt(), "f", ConnectorProvider.FACEBOOK),
-        ConnectorEntry("instagram", "Instagram", 0xFFE1306C.toInt(), "◎", ConnectorProvider.INSTAGRAM),
-        ConnectorEntry("tiktok", "TikTok", 0xFF25F4EE.toInt(), "♪", ConnectorProvider.TIKTOK),
+        ConnectorEntry("google", "Google", "Google Account", 0xFF4285F4.toInt(), "G", ConnectorProvider.GOOGLE),
+        ConnectorEntry("youtube", "YouTube Studio", "YT Studio", 0xFFFF0033.toInt(), "▶", ConnectorProvider.YOUTUBE),
+        ConnectorEntry("facebook", "Facebook Studio", "FB Studio", 0xFF1877F2.toInt(), "f", ConnectorProvider.FACEBOOK),
+        ConnectorEntry("instagram", "Instagram", "IG Web", 0xFFE1306C.toInt(), "◎", ConnectorProvider.INSTAGRAM),
+        ConnectorEntry("tiktok", "TikTok Studio", "TT Studio", 0xFF25F4EE.toInt(), "♪", ConnectorProvider.TIKTOK),
     )
 
     fun connectedCount(): Int {
@@ -180,19 +308,12 @@ object ConnectionsHub {
         ctx: Context,
         onRefresh: () -> Unit,
         onOpenAiSettings: () -> Unit = {},
-        onOpenCloudBackend: () -> Unit = {}
+        onOpenCloudBackend: () -> Unit = {},
+        onOpenStudioInBrowser: (String) -> Unit = { url -> WebAgent.userLoad(url) }
     ): View {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
-
-        fun openExternalUrl(url: String) {
-            try {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            } catch (_: Throwable) {
-                toast("Could not open browser")
-            }
-        }
 
         val root = ScrollView(ctx).apply { isFillViewport = true }
         val col = LinearLayout(ctx).apply {
@@ -202,10 +323,10 @@ object ConnectionsHub {
         root.addView(col)
 
         col.addView(TextView(ctx).apply {
-            text = "Tap Connect to sign in directly for free and return automatically."
+            text = "Connected to ULTRON • 100% Free Studio Web Portals (YouTube Studio, FB Studio, IG, TikTok Studio)"
             textSize = 12f
             setTextColor(SettingsObsidian.TEXT_MUTED)
-            setPadding(dp(4), dp(2), dp(4), dp(14))
+            setPadding(dp(4), dp(2), dp(4), dp(12))
         })
 
         val localStatuses = try {
@@ -218,36 +339,75 @@ object ConnectionsHub {
             return localStatuses[entry.provider]?.status == ConnectionStatus.CONNECTED
         }
 
+        fun promptAccountLabelIfMissing(act: Activity, entry: ConnectorEntry, after: () -> Unit) {
+            if (WebSessionChecker.savedAccountName(entry.key).isNotBlank()) {
+                after(); return
+            }
+            val hintTxt = when (entry.key) {
+                "youtube" -> "Apne YouTube Channel ka naam likhein (taake AIRA yaad rakhe)"
+                "facebook" -> "Facebook Page / Profile ka naam likhein"
+                "instagram" -> "Instagram @username likhein"
+                "tiktok" -> "TikTok @username likhein"
+                else -> "Account email ya naam likhein"
+            }
+            val et = EditText(act).apply {
+                hint = hintTxt
+                setSingleLine(true)
+            }
+            AlertDialog.Builder(act)
+                .setTitle("✓ Connected to ULTRON")
+                .setMessage("${entry.title} ULTRON se connect ho gaya! Naam confirm karein (optional):")
+                .setView(et)
+                .setPositiveButton("Save") { _, _ ->
+                    val entered = et.text.toString().trim()
+                    if (entered.isNotBlank()) WebSessionChecker.saveAccountName(entry.key, entered)
+                    after()
+                }
+                .setNegativeButton("Skip") { _, _ -> after() }
+                .show()
+        }
+
         @SuppressLint("SetJavaScriptEnabled")
-        fun openWebLoginDialog(entry: ConnectorEntry) {
+        fun openWebLoginDialog(entry: ConnectorEntry, startUrl: String = WebSessionChecker.loginUrl(entry.key)) {
             val act = ctx as? Activity
             if (act == null || act.isFinishing || act.isDestroyed) {
-                openExternalUrl(WebSessionChecker.loginUrl(entry.key))
-                return
-            }
-
-            // If user already holds live session cookies (e.g., signed in via ULTRON Browser), verify & link instantly
-            if (WebSessionChecker.hasLiveCookies(entry.key)) {
-                WebSessionChecker.setWebFlagged(entry.key, true)
-                try { CookieManager.getInstance().flush() } catch (_: Throwable) { }
-                toast("${entry.title} connected!")
-                onRefresh()
+                onOpenStudioInBrowser(startUrl)
                 return
             }
 
             val dlg = Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
             var finished = false
             var webRef: WebView? = null
+            var redirectedToStudio = false
 
-            fun finishConnected() {
+            fun scrapeAndComplete(view: WebView?, forcePromptIfBlank: Boolean) {
                 if (finished) return
-                finished = true
-                WebSessionChecker.setWebFlagged(entry.key, true)
-                try { CookieManager.getInstance().flush() } catch (_: Throwable) { }
-                try { webRef?.destroy() } catch (_: Throwable) { }
-                try { dlg.dismiss() } catch (_: Throwable) { }
-                toast("${entry.title} connected!")
-                onRefresh()
+                val finishNow: (String) -> Unit = { extracted ->
+                    if (!finished) {
+                        finished = true
+                        if (extracted.isNotBlank()) WebSessionChecker.saveAccountName(entry.key, extracted)
+                        WebSessionChecker.setWebFlagged(entry.key, true)
+                        try { CookieManager.getInstance().flush() } catch (_: Throwable) { }
+                        try { webRef?.destroy() } catch (_: Throwable) { }
+                        try { dlg.dismiss() } catch (_: Throwable) { }
+                        val saved = WebSessionChecker.savedAccountName(entry.key)
+                        toast(if (saved.isNotBlank()) "✓ Connected to ULTRON ($saved)" else "✓ ${entry.title} connected to ULTRON!")
+                        if (forcePromptIfBlank && saved.isBlank()) {
+                            promptAccountLabelIfMissing(act, entry) { onRefresh() }
+                        } else {
+                            onRefresh()
+                        }
+                    }
+                }
+                if (view != null) {
+                    view.evaluateJavascript(WebSessionChecker.extractIdentityJs(entry.key)) { res ->
+                        val cleaned = res?.trim('"')?.replace("\\\"", "\"")?.trim().orEmpty()
+                        val valid = if (cleaned == "null") "" else cleaned
+                        finishNow(valid)
+                    }
+                } else {
+                    finishNow("")
+                }
             }
 
             val shell = LinearLayout(act).apply {
@@ -270,7 +430,7 @@ object ConnectionsHub {
                 gravity = Gravity.CENTER
                 minimumWidth = dp(48)
                 minimumHeight = dp(48)
-                contentDescription = "Close ${entry.title} login"
+                contentDescription = "Close ${entry.title} portal"
                 setOnClickListener {
                     finished = true
                     try { webRef?.destroy() } catch (_: Throwable) { }
@@ -281,43 +441,76 @@ object ConnectionsHub {
 
             val titleCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
             titleCol.addView(TextView(act).apply {
-                text = "Connect ${entry.title}"
+                text = "Connect ${entry.title} → ULTRON"
                 textSize = 15f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(SettingsObsidian.TEXT_PRIMARY)
             })
-            titleCol.addView(TextView(act).apply {
-                text = "Sign in once — returns automatically"
+            val subStatus = TextView(act).apply {
+                text = "In-app Studio Portal • Native app blocked"
                 textSize = 11f
                 setTextColor(SettingsObsidian.TEXT_MUTED)
-            })
+            }
+            titleCol.addView(subStatus)
             topBar.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
 
+            val studioSwitchBtn = TextView(act).apply {
+                text = entry.studioLabel
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(SettingsObsidian.TEXT_PRIMARY)
+                gravity = Gravity.CENTER
+                minimumHeight = dp(48)
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(0xFF23232D.toInt())
+                    setStroke(dp(1), SettingsObsidian.CARD_STROKE)
+                }
+                contentDescription = "Switch to ${entry.studioLabel}"
+                setOnClickListener {
+                    webRef?.loadUrl(WebSessionChecker.studioUrl(entry.key))
+                }
+            }
+            topBar.addView(studioSwitchBtn, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+
             val doneBtn = TextView(act).apply {
-                text = "Done"
-                textSize = 12.5f
+                text = "Connected"
+                textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 minimumHeight = dp(48)
-                setPadding(dp(16), dp(6), dp(16), dp(6))
+                setPadding(dp(14), dp(6), dp(14), dp(6))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(12).toFloat()
                     setColor(0xFF1F7A42.toInt())
                     setStroke(dp(1), 0xFF38E66E.toInt())
                 }
-                contentDescription = "Verify ${entry.title} login"
+                contentDescription = "Confirm Connected to ULTRON"
                 setOnClickListener {
                     try { CookieManager.getInstance().flush() } catch (_: Throwable) { }
-                    if (WebSessionChecker.hasLiveCookies(entry.key)) {
-                        finishConnected()
+                    val curUrl = webRef?.url.orEmpty()
+                    val onStudioOrLoggedIn = WebSessionChecker.hasLiveCookies(entry.key) ||
+                        (!curUrl.contains("login", true) && !curUrl.contains("ServiceLogin", true) && curUrl.startsWith("https://"))
+                    if (onStudioOrLoggedIn) {
+                        scrapeAndComplete(webRef, forcePromptIfBlank = true)
                     } else {
-                        toast("Pehle ${entry.title} mein login mukammal karein")
+                        toast("Pehle ${entry.title} mein sign in karein, phir Connected dabayein")
                     }
                 }
             }
             topBar.addView(doneBtn, LinearLayout.LayoutParams(-2, -2))
             shell.addView(topBar, LinearLayout.LayoutParams(-1, -2))
+
+            // Muse/Manus-style authorization banner right above the web view
+            shell.addView(TextView(act).apply {
+                text = "ULTRON Web Connector • Sign in yahan karein — bahar mobile app nahi khulegi"
+                textSize = 11f
+                setTextColor(0xFFFFB3BA.toInt())
+                setBackgroundColor(0xFF1E0B10.toInt())
+                setPadding(dp(14), dp(6), dp(14), dp(6))
+            }, LinearLayout.LayoutParams(-1, -2))
 
             val bar = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100
@@ -335,8 +528,17 @@ object ConnectionsHub {
                 s.setSupportZoom(true)
                 s.builtInZoomControls = true
                 s.displayZoomControls = false
+                s.javaScriptCanOpenWindowsAutomatically = false
+                s.setSupportMultipleWindows(false)
                 s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                try { s.userAgentString = WebSessionChecker.userAgent() } catch (_: Throwable) { }
+                // Use desktop-capable clean UA on YouTube/Facebook/TikTok Studio so native app prompts are suppressed
+                try {
+                    s.userAgentString = if (entry.key in setOf("youtube", "facebook", "tiktok")) {
+                        WebSessionChecker.studioUserAgent()
+                    } else {
+                        WebSessionChecker.userAgent()
+                    }
+                } catch (_: Throwable) { }
                 val webView = this
                 try {
                     CookieManager.getInstance().apply {
@@ -355,20 +557,53 @@ object ConnectionsHub {
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         val u = request?.url ?: return false
-                        val sc = u.scheme ?: ""
-                        if (sc == "http" || sc == "https" || sc == "about") return false
-                        return true
+                        val raw = u.toString()
+                        // CRITICAL FIX: Never allow intent://, fb://, youtube://, instagram://, tiktok:// to leave ULTRON
+                        if (WebSessionChecker.isBlockedAppScheme(raw)) {
+                            subStatus.text = "Blocked native app redirect — keeping inside ULTRON"
+                            return true
+                        }
+                        return false
                     }
 
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                         bar.visibility = View.VISIBLE
+                        if (!url.isNullOrBlank()) {
+                            subStatus.text = try { Uri.parse(url).host ?: url } catch (_: Throwable) { url }
+                        }
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         bar.visibility = View.GONE
                         try { CookieManager.getInstance().flush() } catch (_: Throwable) { }
+                        val cur = url.orEmpty()
+                        // Extract account/channel identity if available
+                        view?.evaluateJavascript(WebSessionChecker.extractIdentityJs(entry.key)) { res ->
+                            val clean = res?.trim('"')?.replace("\\\"", "\"")?.trim().orEmpty()
+                            if (clean.isNotBlank() && clean != "null") {
+                                WebSessionChecker.saveAccountName(entry.key, clean)
+                            }
+                        }
                         if (!finished && WebSessionChecker.hasLiveCookies(entry.key)) {
-                            finishConnected()
+                            val onStudio = cur.contains("studio.youtube.com", true) ||
+                                cur.contains("business.facebook.com", true) ||
+                                cur.contains("tiktokstudio", true) ||
+                                (entry.key == "instagram" && !cur.contains("/accounts/login", true)) ||
+                                (entry.key == "google" && cur.contains("myaccount.google.com", true))
+                            if (!redirectedToStudio && !onStudio) {
+                                // Redirect straight to Creator/Business Studio once cookies are live so channel/page info loads!
+                                redirectedToStudio = true
+                                subStatus.text = "Signed in — loading ${entry.studioLabel}…"
+                                view?.loadUrl(WebSessionChecker.studioUrl(entry.key))
+                                return
+                            }
+                            if (onStudio) {
+                                // Show subtle "Connected" ready state; auto-finish after short DOM scrape delay
+                                subStatus.text = "✓ Connected to ULTRON (${entry.studioLabel}) — syncing account"
+                                view?.postDelayed({
+                                    if (!finished) scrapeAndComplete(view, forcePromptIfBlank = true)
+                                }, 900L)
+                            }
                         }
                     }
                 }
@@ -384,64 +619,12 @@ object ConnectionsHub {
                 }
             }
             dlg.show()
-            w.loadUrl(WebSessionChecker.loginUrl(entry.key))
+            w.loadUrl(startUrl)
         }
 
         fun handleConnect(entry: ConnectorEntry) {
-            // 1. Optional free self-hosted backend OAuth if enabled + configured
-            if (CloudBackendConfig.isReady()) {
-                if (!CloudAuthManager.hasSession()) {
-                    val url = CloudAuthManager.buildLoginStartUrl()
-                    if (url != null) {
-                        if (entry.key != "google") toast("Sign in with Google once, then tap ${entry.title}")
-                        openExternalUrl(url)
-                        return
-                    }
-                }
-                toast("Opening ${entry.title}…")
-                Thread {
-                    val challenge = if (entry.key == "youtube") {
-                        SecurityUtils.pkceChallengeS256(SecurityUtils.randomUrlSafe(48))
-                    } else ""
-                    val r = if (entry.key == "google") {
-                        val url = CloudAuthManager.buildLoginStartUrl()
-                        if (url != null) {
-                            (ctx as? Activity)?.runOnUiThread { openExternalUrl(url) }
-                            return@Thread
-                        }
-                        CloudAuthManager.client.connections()
-                    } else {
-                        CloudAuthManager.client.authorizeConnector(entry.key, challenge)
-                    }
-                    (ctx as? Activity)?.runOnUiThread {
-                        val authUrl = r.json?.optString("authUrl").orEmpty()
-                        if (r.ok && authUrl.startsWith("https://")) {
-                            openExternalUrl(authUrl)
-                        } else {
-                            // Backend OAuth keys not set on server -> fall back seamlessly to free in-app Web login
-                            openWebLoginDialog(entry)
-                        }
-                    }
-                }.start()
-                return
-            }
-
-            // 2. Direct Google / YouTube PKCE if Client ID was configured locally
-            if (entry.key == "google" || entry.key == "youtube") {
-                val scopes = if (entry.key == "youtube") {
-                    listOf(GoogleScopes.IDENTITY, GoogleScopes.YOUTUBE_READ, GoogleScopes.YOUTUBE_ANALYTICS)
-                } else {
-                    listOf(GoogleScopes.IDENTITY, GoogleScopes.DRIVE_READ, GoogleScopes.CALENDAR_READ)
-                }
-                val url = GoogleOAuthManager.buildAuthUrl(scopes)
-                if (url != null) {
-                    openExternalUrl(url)
-                    return
-                }
-            }
-
-            // 3. Default 100% Free Direct In-App Web Login (zero card, zero server needed)
-            openWebLoginDialog(entry)
+            // 100% Free Built-In ULTRON Studio Web Flow — never launches external native apps
+            openWebLoginDialog(entry, WebSessionChecker.loginUrl(entry.key))
         }
 
         fun handleDisconnect(entry: ConnectorEntry) {
@@ -457,21 +640,8 @@ object ConnectionsHub {
                     }
                     WebSessionChecker.clearWebSession(entry.key)
                     CloudAuthManager.setCloudProviderConnected(entry.key, false)
-                    if (CloudBackendConfig.isReady() && CloudAuthManager.hasSession()) {
-                        Thread {
-                            try {
-                                if (entry.key == "google") CloudAuthManager.client.logout()
-                                else CloudAuthManager.client.disconnectConnector(entry.key)
-                            } catch (_: Throwable) { }
-                            (ctx as? Activity)?.runOnUiThread {
-                                toast("${entry.title} disconnected")
-                                onRefresh()
-                            }
-                        }.start()
-                    } else {
-                        toast("${entry.title} disconnected")
-                        onRefresh()
-                    }
+                    toast("${entry.title} disconnected")
+                    onRefresh()
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
@@ -479,6 +649,7 @@ object ConnectionsHub {
 
         for (entry in entries) {
             val connected = isConnected(entry)
+            val accLabel = WebSessionChecker.savedAccountName(entry.key)
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -506,11 +677,36 @@ object ConnectionsHub {
                 setTextColor(SettingsObsidian.TEXT_PRIMARY)
             })
             info.addView(TextView(ctx).apply {
-                text = if (connected) "● Connected" else "Not connected"
+                text = when {
+                    connected && accLabel.isNotBlank() -> "● Connected to ULTRON • $accLabel"
+                    connected -> "● Connected to ULTRON (${entry.studioLabel})"
+                    else -> "Not connected • Free in-app Studio link"
+                }
                 textSize = 11.5f
                 setTextColor(if (connected) 0xFF4ADE80.toInt() else SettingsObsidian.TEXT_MUTED)
             })
             row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+
+            if (connected) {
+                row.addView(TextView(ctx).apply {
+                    text = "Studio"
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(SettingsObsidian.TEXT_PRIMARY)
+                    gravity = Gravity.CENTER
+                    minimumHeight = dp(48)
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(0xFF23141A.toInt())
+                        setStroke(dp(1), SettingsObsidian.CRIMSON_STROKE)
+                    }
+                    contentDescription = "Open ${entry.studioLabel} in ULTRON Browser"
+                    setOnClickListener {
+                        onOpenStudioInBrowser(WebSessionChecker.studioUrl(entry.key))
+                    }
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            }
 
             row.addView(TextView(ctx).apply {
                 text = if (connected) "Disconnect" else "Connect"
@@ -519,8 +715,8 @@ object ConnectionsHub {
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 minimumHeight = dp(48)
-                minWidth = dp(100)
-                setPadding(dp(16), dp(8), dp(16), dp(8))
+                minWidth = dp(96)
+                setPadding(dp(14), dp(8), dp(14), dp(8))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(12).toFloat()
                     setColor(if (connected) 0xFF1E1E26.toInt() else 0xFFB91C1C.toInt())

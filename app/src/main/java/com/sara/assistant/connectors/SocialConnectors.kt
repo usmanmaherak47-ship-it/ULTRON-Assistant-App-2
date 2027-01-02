@@ -34,24 +34,37 @@ object FacebookPageConnector {
 
     fun accountStatus(): ConnectedAccount {
         val hasTok = token().isNotBlank()
+        val webConn = WebSessionChecker.isWebConnected("facebook")
         val status = when {
+            hasTok && selectedPageId().isNotBlank() -> ConnectionStatus.CONNECTED
+            webConn -> ConnectionStatus.CONNECTED
             !hasTok -> ConnectionStatus.NOT_CONFIGURED
-            selectedPageId().isBlank() -> ConnectionStatus.PERMISSION_REQUIRED
-            else -> ConnectionStatus.CONNECTED
+            else -> ConnectionStatus.PERMISSION_REQUIRED
         }
+        val pageName = try { Store.s(PREF_PAGE_NAME).ifBlank { WebSessionChecker.savedAccountName("facebook") } } catch (_: Throwable) { "" }
         return ConnectedAccount(
             provider = ConnectorProvider.FACEBOOK,
             status = status,
-            accountName = try { Store.s(PREF_PAGE_NAME) } catch (_: Throwable) { "" },
+            accountName = pageName,
             accountId = selectedPageId(),
-            missingScopes = if (!hasTok) listOf("pages_show_list", "pages_read_engagement", "pages_manage_posts") else emptyList(),
-            note = if (!hasTok) "Requires Meta App + Page OAuth token (subject to App Review)." else "Selected Page ID: ${selectedPageId().ifBlank { "none" }}"
+            missingScopes = if (!hasTok && !webConn) listOf("pages_show_list", "pages_read_engagement", "pages_manage_posts") else emptyList(),
+            note = if (webConn && !hasTok) "Connected to ULTRON via Facebook Studio Web (https://business.facebook.com/)."
+            else if (!hasTok) "Connect via free in-app Facebook Studio portal in Connectors Hub."
+            else "Selected Page ID: ${selectedPageId().ifBlank { "none" }}"
         )
     }
 
     fun listPages(): ConnectorResult {
         val tok = token()
-        if (tok.isBlank()) return ConnectorResult(false, ConnectorProvider.FACEBOOK, ConnectionStatus.NOT_CONFIGURED, "Meta/Facebook Page access token not configured.")
+        if (tok.isBlank()) {
+            if (WebSessionChecker.isWebConnected("facebook")) {
+                val nm = WebSessionChecker.savedAccountName("facebook").ifBlank { "Facebook Business Studio" }
+                return ConnectorResult(true, ConnectorProvider.FACEBOOK, ConnectionStatus.CONNECTED,
+                    "Connected to Facebook Studio ($nm). Open https://business.facebook.com/ via browser_open to view & switch Pages.",
+                    "studio_url=https://business.facebook.com/ | name=$nm")
+            }
+            return ConnectorResult(false, ConnectorProvider.FACEBOOK, ConnectionStatus.NOT_CONFIGURED, "Facebook Studio not connected.")
+        }
         return try {
             val req = Request.Builder().url("$GRAPH/me/accounts?fields=id,name,tasks&access_token=${Uri.encode(tok)}").build()
             http.newCall(req).execute().use { resp ->
@@ -67,7 +80,15 @@ object FacebookPageConnector {
     fun pageInfo(): ConnectorResult {
         val tok = token()
         val pid = selectedPageId()
-        if (tok.isBlank()) return ConnectorResult(false, ConnectorProvider.FACEBOOK, ConnectionStatus.NOT_CONFIGURED, "Configure Facebook Page token in Connections Hub.")
+        if (tok.isBlank()) {
+            if (WebSessionChecker.isWebConnected("facebook")) {
+                val nm = WebSessionChecker.savedAccountName("facebook").ifBlank { "Facebook Studio" }
+                return ConnectorResult(true, ConnectorProvider.FACEBOOK, ConnectionStatus.CONNECTED,
+                    "Connected to ULTRON: $nm (Studio: https://business.facebook.com/). Manage via browser_open + browser_read.",
+                    "studio_url=https://business.facebook.com/ | page=$nm")
+            }
+            return ConnectorResult(false, ConnectorProvider.FACEBOOK, ConnectionStatus.NOT_CONFIGURED, "Connect Facebook Studio in Connections Hub.")
+        }
         if (pid.isBlank()) return ConnectorResult(false, ConnectorProvider.FACEBOOK, ConnectionStatus.PERMISSION_REQUIRED, "Select a Facebook Page first.")
         return try {
             val req = Request.Builder().url("$GRAPH/$pid?fields=id,name,fan_count,followers_count&access_token=${Uri.encode(tok)}").build()
@@ -139,8 +160,10 @@ object InstagramConnector {
     fun accountStatus(): ConnectedAccount {
         val tok = token()
         val id = accountId()
+        val webConn = WebSessionChecker.isWebConnected("instagram")
         val type = try { Store.s(PREF_IG_TYPE, "") } catch (_: Throwable) { "" }
         val status = when {
+            webConn -> ConnectionStatus.CONNECTED
             tok.isBlank() || id.isBlank() -> ConnectionStatus.NOT_CONFIGURED
             type.isNotBlank() && !isProfessionalEligible(type) -> ConnectionStatus.NOT_SUPPORTED
             else -> ConnectionStatus.APP_REVIEW_REQUIRED
@@ -148,20 +171,30 @@ object InstagramConnector {
         return ConnectedAccount(
             provider = ConnectorProvider.INSTAGRAM,
             status = status,
+            accountName = WebSessionChecker.savedAccountName("instagram"),
             accountId = id,
-            missingScopes = listOf(
+            missingScopes = if (webConn) emptyList() else listOf(
                 "instagram_business_basic",
                 "instagram_business_content_publishing",
                 "instagram_business_manage_comments"
             ),
-            note = "Requires Instagram Professional/Creator account + Meta App Review for publishing."
+            note = if (webConn) "Connected to ULTRON via Instagram Web Portal (https://www.instagram.com/)."
+            else "Connect via free in-app Instagram Web portal in Connectors Hub."
         )
     }
 
     fun accountInfo(): ConnectorResult {
         val tok = token()
         val id = accountId()
-        if (tok.isBlank() || id.isBlank()) return ConnectorResult(false, ConnectorProvider.INSTAGRAM, ConnectionStatus.NOT_CONFIGURED, "Instagram Professional account not configured.")
+        if (tok.isBlank() || id.isBlank()) {
+            if (WebSessionChecker.isWebConnected("instagram")) {
+                val nm = WebSessionChecker.savedAccountName("instagram").ifBlank { "Instagram Web" }
+                return ConnectorResult(true, ConnectorProvider.INSTAGRAM, ConnectionStatus.CONNECTED,
+                    "Connected to ULTRON: $nm (https://www.instagram.com/). Open via browser_open to view & manage.",
+                    "studio_url=https://www.instagram.com/ | account=$nm")
+            }
+            return ConnectorResult(false, ConnectorProvider.INSTAGRAM, ConnectionStatus.NOT_CONFIGURED, "Instagram not connected.")
+        }
         return try {
             val req = Request.Builder().url("$GRAPH/$id?fields=id,username,followers_count,media_count&access_token=${Uri.encode(tok)}").build()
             http.newCall(req).execute().use { resp ->
@@ -240,7 +273,9 @@ object TikTokConnector {
     fun accountStatus(): ConnectedAccount {
         val tok = token()
         val audited = isAudited()
+        val webConn = WebSessionChecker.isWebConnected("tiktok")
         val status = when {
+            webConn -> ConnectionStatus.CONNECTED
             tok.isBlank() -> ConnectionStatus.NOT_CONFIGURED
             !audited -> ConnectionStatus.APP_REVIEW_REQUIRED
             else -> ConnectionStatus.CONNECTED
@@ -248,14 +283,24 @@ object TikTokConnector {
         return ConnectedAccount(
             provider = ConnectorProvider.TIKTOK,
             status = status,
-            missingScopes = listOf("user.info.basic", "video.upload", "video.publish"),
-            note = if (!audited) "Direct Post restricted to private (SELF_ONLY) until TikTok app passes audit. Draft upload supported." else "Direct Post enabled."
+            accountName = WebSessionChecker.savedAccountName("tiktok"),
+            missingScopes = if (webConn) emptyList() else listOf("user.info.basic", "video.upload", "video.publish"),
+            note = if (webConn) "Connected to ULTRON via TikTok Studio Web (https://www.tiktok.com/tiktokstudio)."
+            else if (!audited) "Direct Post restricted to private (SELF_ONLY) until TikTok app passes audit. Draft upload supported." else "Direct Post enabled."
         )
     }
 
     fun creatorInfo(): ConnectorResult {
         val tok = token()
-        if (tok.isBlank()) return ConnectorResult(false, ConnectorProvider.TIKTOK, ConnectionStatus.NOT_CONFIGURED, "TikTok Login Kit token not configured.")
+        if (tok.isBlank()) {
+            if (WebSessionChecker.isWebConnected("tiktok")) {
+                val nm = WebSessionChecker.savedAccountName("tiktok").ifBlank { "TikTok Studio" }
+                return ConnectorResult(true, ConnectorProvider.TIKTOK, ConnectionStatus.CONNECTED,
+                    "Connected to ULTRON: $nm (Studio: https://www.tiktok.com/tiktokstudio). Open via browser_open + browser_read to view/manage.",
+                    "studio_url=https://www.tiktok.com/tiktokstudio | account=$nm")
+            }
+            return ConnectorResult(false, ConnectorProvider.TIKTOK, ConnectionStatus.NOT_CONFIGURED, "TikTok Studio not connected.")
+        }
         return try {
             val req = Request.Builder()
                 .url("$API/post/publish/creator_info/query/")
